@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.pages.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Latest pages release
+        id: pages
+        run: .github/scripts/pages-release.sh >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: pages
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      ref: ${{ github.ref_name }}
+      version: ${{ github.ref_name }}
+      pages_release: ${{ needs.pages.outputs.release }}
+      tags: |
+        type=semver,pattern={{version}},value=${{ github.ref_name }}
+        type=semver,pattern={{major}}.{{minor}},value=${{ github.ref_name }}
+        type=raw,value=latest
+        type=raw,value={{date 'YYYY.MM.DD' tz='UTC'}}
+        type=raw,value=pages-${{ needs.pages.outputs.release }}

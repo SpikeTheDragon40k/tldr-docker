@@ -1,0 +1,84 @@
+name: Nightly
+
+# Rebuild the latest tldr-server release with the latest tldr-pages:
+# whenever upstream publishes a new pages release, and weekly regardless so
+# base image and Go security fixes ship (this also keeps the image active).
+on:
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild even if nothing changed
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      release: ${{ steps.pages.outputs.release }}
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Latest tldr-server release
+        id: ref
+        run: |
+          ref="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1 || true)"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          [ -n "$ref" ] || echo "::notice::No release tag yet: nothing to rebuild."
+      - name: Latest pages release
+        id: pages
+        run: .github/scripts/pages-release.sh >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Decide
+        id: decide
+        env:
+          REF: ${{ steps.ref.outputs.ref }}
+          RELEASE: ${{ steps.pages.outputs.release }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          build=false
+          if [ -z "$REF" ]; then
+            build=false
+          elif [ "$FORCE" = "true" ]; then
+            build=true
+          elif [ "$(date -u +%u)" = "7" ]; then
+            build=true # weekly rebuild for base image and toolchain fixes
+          elif ! docker buildx imagetools inspect "${image}:pages-${RELEASE}" >/dev/null 2>&1; then
+            build=true # new pages release
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "server=$REF pages=$RELEASE build=$build"
+
+  publish:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ./.github/workflows/publish.yml
+    with:
+      ref: ${{ needs.check.outputs.ref }}
+      version: ${{ needs.check.outputs.ref }}
+      pages_release: ${{ needs.check.outputs.release }}
+      tags: |
+        type=raw,value=latest
+        type=raw,value={{date 'YYYY.MM.DD' tz='UTC'}}
+        type=raw,value=pages-${{ needs.check.outputs.release }}
