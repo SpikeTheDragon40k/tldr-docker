@@ -1,16 +1,13 @@
 {{define "content" -}}
-<h1>Search</h1>
+<h1>{{.T "search_title"}}</h1>
 {{- if .Query}}
 {{- if .Results}}
-<ul class="results">
-{{- range .Results}}
-  <li><a href="{{$.PageURL "" .Name}}">{{.Name}}</a>{{with .Summary}} <span class="muted">{{.}}</span>{{end}}</li>
-{{- end}}
-</ul>
+<p class="muted">{{.T "search_results_for" .Query}}</p>
+{{template "results" .}}
 {{- else}}
-<p>No commands match “{{.Query}}”.</p>
+<p>{{.T "search_no_results" .Query}}</p>
 {{- end}}
 {{- else}}
-<p>Type a command name above.</p>
+<p>{{.T "search_empty"}}</p>
 {{- end}}
 {{- end}}

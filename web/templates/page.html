@@ -1,33 +1,45 @@
 {{define "content" -}}
 {{- $root := . -}}
 {{- with .Result -}}
-{{- range $root.Notices}}<p class="notice" role="note">{{.}}</p>{{end}}
-<article class="page" lang="{{.Lang}}"{{if $root.RTL}} dir="rtl"{{end}}>
+{{- range $root.Notices}}<p class="notice" role="note">{{.Text}}{{if .LinkURL}} <a href="{{.LinkURL}}" rel="noopener noreferrer">{{.LinkText}}</a>{{end}}</p>{{end}}
+<article class="page" lang="{{.Lang}}"{{if $root.RTL}} dir="rtl"{{end}} data-name="{{.Name}}" data-platform="{{.Platform}}" data-lang="{{.Lang}}" data-title="{{.Page.Title}}" data-platforms="{{range $i, $p := $root.Platforms}}{{if $i}} {{end}}{{$p}}{{end}}">
   <h1>{{.Page.Title}}</h1>
   <div class="description">
   {{- range .Page.Description}}
     <p>{{template "inline" ($root.Spans .)}}</p>
   {{- end}}
   </div>
+  {{- if $root.Placeholders}}
+  <details class="fill" hidden>
+    <summary>{{$root.T "fill_title"}}</summary>
+    <p class="muted">{{$root.T "fill_hint"}}</p>
+    <div class="fill-fields">
+    {{- range $i, $ph := $root.Placeholders}}
+      <label><span>{{$ph}}</span><input type="text" data-ph="{{$ph}}" placeholder="{{$ph}}" autocomplete="off" spellcheck="false" autocapitalize="off"></label>
+    {{- end}}
+    </div>
+    <button type="button" class="fill-reset">{{$root.T "fill_reset"}}</button>
+  </details>
+  {{- end}}
   <ol class="examples">
   {{- range .Page.Examples}}
     <li>
       <p>{{template "inline" ($root.Spans .Description)}}</p>
-      <pre><code>{{range .Command}}{{if .Placeholder}}<span class="ph">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</code></pre>
+      <div class="command"><pre><code>{{range .Command}}{{if .Placeholder}}<span class="ph" data-ph="{{.Text}}">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</code></pre></div>
     </li>
   {{- end}}
   </ol>
 </article>
 <aside class="meta">
-  <p>Platform:
-  {{- range $root.Platforms}} {{if eq . $root.Result.Platform}}<strong>{{.}}</strong>{{else}}<a href="{{$root.PageURL . $root.Result.Name}}">{{.}}</a>{{end}}{{end}}
+  <p><span class="meta-label">{{$root.T "page_platforms"}}:</span>
+  {{- range $root.Platforms}} {{if eq . $root.Result.Platform}}<strong class="badge current">{{.}}</strong>{{else}}<a class="badge" href="{{$root.PageURL . $root.Result.Name}}">{{.}}</a>{{end}}{{end}}
   </p>
   {{- if gt (len $root.Translations) 1}}
-  <p>Languages:
-  {{- range $root.Translations}} {{if eq . $root.Result.Lang}}<strong>{{.}}</strong>{{else}}<a href="{{$root.LangURL .}}">{{.}}</a>{{end}}{{end}}
+  <p><span class="meta-label">{{$root.T "page_translations"}}:</span>
+  {{- range $root.Translations}} {{if .Selected}}<strong class="badge current" lang="{{.Value}}">{{.Label}}</strong>{{else}}<a class="badge" lang="{{.Value}}" href="{{$root.LangURL .Value}}">{{.Label}}</a>{{end}}{{end}}
   </p>
   {{- end}}
-  <p><a href="{{$root.Source}}" rel="noopener noreferrer">Edit on GitHub</a></p>
+  <p><a href="{{$root.Source}}" rel="noopener noreferrer">{{$root.T "edit_on_github"}}</a></p>
 </aside>
 {{- end}}
 {{- end}}

@@ -25,6 +25,7 @@ type Server struct {
 	log     *slog.Logger
 	store   atomic.Pointer[pages.Store]
 	tmpl    map[string]*template.Template
+	cat     *web.Catalog
 	static  fs.FS
 	limiter *rateLimiter
 	ips     clientIP
@@ -44,6 +45,9 @@ func New(cfg *config.Config, store *pages.Store, version string, log *slog.Logge
 	s.SetStore(store)
 
 	var err error
+	if s.cat, err = web.LoadCatalog(); err != nil {
+		return nil, err
+	}
 	if s.tmpl, err = parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -90,6 +94,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /{cmd}", s.handlePage)
 	mux.HandleFunc("GET /{platform}/{cmd}", s.handlePage)
 
+	mux.HandleFunc("GET /api", s.handleAPIDocs)
 	mux.HandleFunc("GET /api/status", s.handleAPIStatus)
 	mux.HandleFunc("GET /api/index", s.handleAPIIndex)
 	mux.HandleFunc("GET /api/search", s.rateLimited(s.handleAPISearch))
@@ -124,7 +129,7 @@ func (s *Server) routes() http.Handler {
 
 func parseTemplates() (map[string]*template.Template, error) {
 	out := map[string]*template.Template{}
-	for _, name := range []string{"home", "page", "search", "notfound"} {
+	for _, name := range []string{"home", "page", "search", "notfound", "api"} {
 		t, err := template.New(name).ParseFS(web.FS, "templates/base.html", path.Join("templates", name+".html"))
 		if err != nil {
 			return nil, fmt.Errorf("parse template %s: %w", name, err)

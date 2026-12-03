@@ -1,0 +1,14 @@
+{{define "content" -}}
+<h1>{{.T "api_title"}}</h1>
+<p>{{.T "api_intro"}}</p>
+<table class="api">
+  <tbody>
+    <tr><td><code>GET {{.Base}}api/status</code></td><td>{{.T "api_status"}}</td></tr>
+    <tr><td><code>GET {{.Base}}api/pages/{platform}/{cmd}?lang=</code></td><td>{{.T "api_page"}}</td></tr>
+    <tr><td><code>GET {{.Base}}api/search?q=&amp;lang=</code></td><td>{{.T "api_search"}}</td></tr>
+    <tr><td><code>GET {{.Base}}api/index?lang=</code></td><td>{{.T "api_index"}}</td></tr>
+    <tr><td><code>GET {{.Base}}healthz</code></td><td>{{.T "api_health"}}</td></tr>
+  </tbody>
+</table>
+<pre><code>curl {{.Origin}}api/pages/common/tar?lang=it</code></pre>
+{{- end}}

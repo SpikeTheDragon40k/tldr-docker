@@ -1,11 +1,15 @@
 {{define "content" -}}
 <section class="intro">
   <h1>tldr</h1>
-  <p>Simplified, community-driven man pages from <a href="https://github.com/tldr-pages/tldr" rel="noopener noreferrer">tldr-pages</a>.</p>
-  <p><a class="button" href="{{.Base}}random">Random page</a></p>
+  <p>{{.T "home_tagline"}} <a href="https://github.com/tldr-pages/tldr" rel="noopener noreferrer">{{.T "home_source"}}</a></p>
+  <p><a class="button" href="{{.Base}}random{{with .LangParam}}?lang={{.}}{{end}}">{{.T "random_page"}}</a></p>
+</section>
+<section id="recent" class="recent" hidden>
+  <h2>{{.T "recent_pages"}}</h2>
+  <ul class="results"></ul>
 </section>
 <section>
-  <h2>From a terminal</h2>
+  <h2>{{.T "from_terminal"}}</h2>
   <pre><code>curl {{.Origin}}tar
 curl {{.Origin}}linux/tar?lang=it
 curl {{.Origin}}search?q=archive</code></pre>

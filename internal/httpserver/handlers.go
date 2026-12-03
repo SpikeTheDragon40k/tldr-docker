@@ -7,11 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 	"unicode/utf8"
 
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
@@ -36,13 +34,20 @@ type request struct {
 	platform string // preferred platform, "" for auto
 }
 
-func (s *Server) prefs(r *http.Request) request {
+// prefs reads lookup preferences from the query string. For HTML without an
+// explicit ?lang=, the browser's Accept-Language picks the language.
+func (s *Server) prefs(r *http.Request, html bool) request {
+	st := s.store.Load()
 	q := r.URL.Query()
 	p := request{lang: s.cfg.Lang, platform: s.cfg.Platform}
 	if l := q.Get("lang"); pages.ValidLang(l) {
 		p.lang, p.langSet = l, true
+	} else if html {
+		if l := acceptLanguage(r.Header.Get("Accept-Language"), st.HasLang); l != "" {
+			p.lang = l
+		}
 	}
-	if pl := strings.ToLower(q.Get("platform")); pages.ValidPlatform(pl) {
+	if pl := strings.ToLower(q.Get("platform")); pages.ValidPlatform(pl) && st.HasPlatform(pl) {
 		p.platform = pl
 	}
 	return p
@@ -66,7 +71,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
 	if wantsHTML(r) {
-		v := s.newView(r, st, s.prefs(r))
+		v := s.newView(r, st, s.prefs(r, true))
+		v.Title = ""
 		s.html(w, http.StatusOK, "home", v)
 		return
 	}
@@ -75,7 +81,7 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePage(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, wantsHTML(r))
 	if pl := r.PathValue("platform"); pl != "" {
 		pl = strings.ToLower(pl)
 		if !st.HasPlatform(pl) {
@@ -109,14 +115,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request, st *pages.Sto
 		return
 	}
 	v := s.newView(r, st, p)
-	v.Title = res.Page.Title
-	v.Result = res
-	v.HTMLLang = res.Lang
-	v.RTL = rtlLangs[strings.SplitN(res.Lang, "_", 2)[0]]
-	v.Notices = render.Notices(res)
-	v.Source = render.SourceURL(res)
-	v.Platforms = st.CommandPlatforms(res.Name)
-	v.Translations = st.CommandLanguages(res.Name, res.Platform)
+	v.setResult(res)
 	s.html(w, http.StatusOK, "page", v)
 }
 
@@ -127,7 +126,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request, st *pages.Stor
 	}
 	if wantsHTML(r) {
 		v := s.newView(r, st, p)
-		v.Title = "Not found"
+		v.Title = v.T("not_found_title")
 		v.Missing = name
 		v.Results = s.items(st, suggestions, p.lang)
 		s.html(w, http.StatusNotFound, "notfound", v)
@@ -148,7 +147,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request, st *pages.Stor
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, wantsHTML(r))
 	q := r.URL.Query().Get("q")
 	results := st.Search(q, searchLimit)
 	if s.cfg.LogQueries {
@@ -156,7 +155,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	if wantsHTML(r) {
 		v := s.newView(r, st, p)
-		v.Title = "Search"
+		v.Title = v.T("search_title")
 		v.Query = q
 		v.Results = s.items(st, results, p.lang)
 		s.html(w, http.StatusOK, "search", v)
@@ -178,7 +177,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, wantsHTML(r))
 	name := st.Random()
 	w.Header().Set("Cache-Control", "no-store")
 	if wantsHTML(r) {
@@ -213,6 +212,25 @@ type apiItem struct {
 	Summary   string   `json:"summary,omitempty"`
 }
 
+func (s *Server) handleAPIDocs(w http.ResponseWriter, r *http.Request) {
+	st := s.store.Load()
+	if wantsHTML(r) {
+		v := s.newView(r, st, s.prefs(r, true))
+		v.Title = v.T("api_title")
+		s.html(w, http.StatusOK, "api", v)
+		return
+	}
+	o := s.origin(r)
+	s.text(w, http.StatusOK, fmt.Sprintf(`tldr-server JSON API (read-only, no authentication)
+
+  GET %[1]sapi/status                          pages version, update date, counts
+  GET %[1]sapi/pages/<platform>/<cmd>?lang=it  one page
+  GET %[1]sapi/search?q=<query>&lang=it        search results
+  GET %[1]sapi/index?lang=it                   all commands (for client-side search)
+  GET %[1]shealthz                             health check
+`, o))
+}
+
 func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
 	w.Header().Set("Cache-Control", "no-store")
@@ -228,7 +246,7 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, false)
 	q := r.URL.Query().Get("q")
 	items := []apiItem{}
 	for _, n := range st.Search(q, searchLimit) {
@@ -239,7 +257,7 @@ func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAPIPage(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, false)
 	platform := strings.ToLower(r.PathValue("platform"))
 	name, ok := commandName(r.PathValue("cmd"))
 	if !ok || !st.HasPlatform(platform) {
@@ -264,7 +282,7 @@ type indexCache struct {
 
 func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Load()
-	p := s.prefs(r)
+	p := s.prefs(r, false)
 	lang := p.lang
 	if !st.HasLang(lang) {
 		lang = pages.DefaultLang
@@ -294,6 +312,17 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", cacheShort)
 	h.Add("Vary", "Accept-Encoding")
+	// The index only changes with the pages: let browsers revalidate cheaply.
+	info := st.Info()
+	etag := fmt.Sprintf(`"%x-%s"`, info.UpdatedAt.Unix(), lang)
+	if info.SHA256 != "" {
+		etag = fmt.Sprintf(`"%.16s-%s"`, info.SHA256, lang)
+	}
+	h.Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 		h.Set("Content-Encoding", "gzip")
 		w.Write(gz)
@@ -313,6 +342,7 @@ func (s *Server) text(w http.ResponseWriter, status int, body string) {
 }
 
 func (s *Server) html(w http.ResponseWriter, status int, name string, v *view) {
+	v.buildControls()
 	var buf bytes.Buffer
 	if err := s.tmpl[name].ExecuteTemplate(&buf, "base", v); err != nil {
 		s.log.Error("render template", "template", name, "err", err)
@@ -321,7 +351,7 @@ func (s *Server) html(w http.ResponseWriter, status int, name string, v *view) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Add("Vary", "Accept, User-Agent")
+	h.Add("Vary", "Accept, Accept-Language, User-Agent")
 	w.WriteHeader(status)
 	w.Write(buf.Bytes())
 }
@@ -387,80 +417,3 @@ JSON API: %[1]sapi/status, %[1]sapi/search?q=, %[1]sapi/pages/<platform>/<cmd>
 Pages %[2]s · %[3]d commands · %[4]d languages · pages are CC BY-SA 4.0
 `, o, version, len(st.Names()), len(st.Languages()))
 }
-
-// --- HTML view model ---
-
-type view struct {
-	store *pages.Store
-
-	Base, Title, HTMLLang, Query, LangParam, Origin string
-	Info                                            pages.Info
-	UpdatedAt                                       string
-	Commands, Languages                             int
-	ServerVersion                                   string
-
-	Result       *pages.Result
-	RTL          bool
-	Notices      []string
-	Source       string
-	Platforms    []string
-	Translations []string
-
-	Results []apiItem
-	Missing string
-}
-
-func (s *Server) newView(r *http.Request, st *pages.Store, p request) *view {
-	v := &view{
-		store:         st,
-		Base:          s.cfg.BasePath,
-		HTMLLang:      p.lang,
-		Origin:        s.origin(r),
-		Info:          st.Info(),
-		Commands:      len(st.Names()),
-		Languages:     len(st.Languages()),
-		ServerVersion: s.version,
-	}
-	if p.langSet {
-		v.LangParam = p.lang
-	}
-	if t := st.Info().UpdatedAt; !t.IsZero() {
-		v.UpdatedAt = t.UTC().Format(time.DateOnly)
-	}
-	return v
-}
-
-// PageFor returns the page name for inline code if such a page exists.
-func (v *view) PageFor(code string) string {
-	n := pages.NormalizeName(code)
-	if v.store.Has(n) {
-		return n
-	}
-	return ""
-}
-
-// PageURL links to a page, keeping an explicitly chosen language.
-func (v *view) PageURL(platform, name string) string {
-	u := v.Base
-	if platform != "" {
-		u += url.PathEscape(platform) + "/"
-	}
-	u += url.PathEscape(name)
-	if v.LangParam != "" {
-		u += "?lang=" + url.QueryEscape(v.LangParam)
-	}
-	return u
-}
-
-// LangURL links to the current page in another language.
-func (v *view) LangURL(lang string) string {
-	return v.Base + url.PathEscape(v.Result.Platform) + "/" + url.PathEscape(v.Result.Name) + "?lang=" + url.QueryEscape(lang)
-}
-
-type spanCtx struct {
-	Spans []pages.Inline
-	Root  *view
-}
-
-// Spans bundles inline spans with the view for the "inline" template.
-func (v *view) Spans(s []pages.Inline) spanCtx { return spanCtx{s, v} }

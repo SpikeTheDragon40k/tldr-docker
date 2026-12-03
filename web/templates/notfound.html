@@ -1,13 +1,9 @@
 {{define "content" -}}
-<h1>Page not found</h1>
-<p>There is no page for <code>{{.Missing}}</code>.</p>
+<h1>{{.T "not_found_title"}}</h1>
+<p>{{.T "not_found_text"}} <code>{{.Missing}}</code></p>
 {{- if .Results}}
-<p>Did you mean:</p>
-<ul class="results">
-{{- range .Results}}
-  <li><a href="{{$.PageURL "" .Name}}">{{.Name}}</a>{{with .Summary}} <span class="muted">{{.}}</span>{{end}}</li>
+<p>{{.T "did_you_mean"}}</p>
+{{template "results" .}}
 {{- end}}
-</ul>
-{{- end}}
-<p>Missing a page? <a href="https://github.com/tldr-pages/tldr/blob/main/CONTRIBUTING.md" rel="noopener noreferrer">Contribute it to tldr-pages</a>.</p>
+<p><a href="https://github.com/tldr-pages/tldr/blob/main/CONTRIBUTING.md" rel="noopener noreferrer">{{.T "contribute_missing"}}</a></p>
 {{- end}}

@@ -1,36 +1,75 @@
 {{define "base" -}}
 <!DOCTYPE html>
-<html lang="{{.HTMLLang}}">
+<html lang="{{.UILang}}" data-base="{{.Base}}" data-lang="{{.Lang}}"{{if .LangParam}} data-lang-set{{end}}{{if .Theme}} data-theme="{{.Theme}}" data-theme-forced{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>{{if .Title}}{{.Title}} · {{end}}tldr</title>
+<script src="{{.Base}}static/js/head.js"></script>
 <link rel="stylesheet" href="{{.Base}}static/style.css">
 <link rel="icon" href="{{.Base}}static/favicon.svg" type="image/svg+xml">
+<script type="module" src="{{.Base}}static/js/app.js"></script>
+<script type="application/json" id="tldr-strings">{{.JS}}</script>
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="{{.Base}}">tldr</a>
+  <a class="brand" href="{{.Base}}{{with .LangParam}}?lang={{.}}{{end}}">tldr</a>
   <form class="search" action="{{.Base}}search" method="get" role="search">
-    <label class="sr-only" for="q">Search commands</label>
-    <input id="q" name="q" type="search" value="{{.Query}}" placeholder="search commands…" maxlength="64" autocomplete="off" spellcheck="false">
+    <label class="sr-only" for="q">{{.T "search_label"}}</label>
+    <div class="search-box">
+      <input id="q" name="q" type="search" value="{{.Query}}" placeholder="{{.T "search_placeholder"}}" maxlength="64"
+        autocomplete="off" spellcheck="false" autocapitalize="off"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results">
+      <ul id="search-results" class="search-results" role="listbox" aria-label="{{.T "search_label"}}" hidden></ul>
+    </div>
     {{- if .LangParam}}<input type="hidden" name="lang" value="{{.LangParam}}">{{end}}
-    <button type="submit">Search</button>
+    <button type="submit">{{.T "search_button"}}</button>
   </form>
+  <input type="checkbox" id="menu-toggle" class="menu-toggle sr-only">
+  <label for="menu-toggle" class="menu-button" title="{{.T "menu"}}"><span aria-hidden="true">☰</span><span class="sr-only">{{.T "menu"}}</span></label>
+  <div class="controls">
+    <form class="pref" action="{{.PlatformAction}}" method="get">
+      <label for="pref-platform" class="sr-only">{{.T "platform"}}</label>
+      <select id="pref-platform" name="platform" data-autosubmit>
+        {{- range .PlatformOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{- range .PlatformHidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <noscript><button type="submit">{{.T "apply"}}</button></noscript>
+    </form>
+    <form class="pref" action="{{.LangAction}}" method="get">
+      <label for="pref-lang" class="sr-only">{{.T "language"}}</label>
+      <span class="pref-icon" aria-hidden="true">🌐</span>
+      <select id="pref-lang" name="lang" data-autosubmit data-remember="lang">
+        {{- range .LangOptions}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{- range .LangHidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <noscript><button type="submit">{{.T "apply"}}</button></noscript>
+    </form>
+    <div class="theme-switch" role="group" aria-label="{{.T "theme"}}">
+      {{- range .ThemeLinks}}<a href="{{.URL}}" data-theme-set="{{.Value}}" title="{{.Label}}" aria-pressed="{{if .Current}}true{{else}}false{{end}}"><span aria-hidden="true">{{.Icon}}</span><span class="sr-only">{{.Label}}</span></a>{{end}}
+    </div>
+  </div>
 </header>
 <main>
 {{template "content" .}}
 </main>
 <footer>
   <p>
-    pages {{with .Info.Version}}{{.}}{{else}}unknown version{{end}}
-    {{- with .UpdatedAt}} · updated {{.}}{{end}}
-    · {{.Commands}} commands · {{.Languages}} languages
-    · <a href="{{.Base}}api/status">API</a>
+    {{with .Info.Version}}{{$.T "footer_pages" .}}{{else}}{{.T "footer_unknown_version"}}{{end}}
+    {{- with .UpdatedAt}} · {{$.T "footer_updated" .}}{{end}}
+    · {{.T "footer_commands" .Commands}} · {{.T "footer_languages" .Languages}}
+    · <a href="{{.Base}}api">{{.T "footer_api"}}</a>
     · <a href="https://github.com/tldr-pages/tldr" rel="noopener noreferrer">tldr-pages</a>
   </p>
-  <p class="muted">Pages licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a> · tldr-server {{.ServerVersion}}</p>
+  <p class="shortcuts">{{.T "shortcuts"}}:
+    <kbd>/</kbd> {{.T "shortcut_search"}} ·
+    <kbd>↑</kbd><kbd>↓</kbd><kbd>Enter</kbd> {{.T "shortcut_navigate"}} ·
+    <kbd>Esc</kbd> {{.T "shortcut_clear"}} ·
+    <kbd>p</kbd> {{.T "shortcut_platform"}} ·
+    <kbd>c</kbd> {{.T "shortcut_copy"}}
+  </p>
+  <p class="muted">{{.T "footer_license"}} <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a> · tldr-server {{.ServerVersion}}</p>
 </footer>
 </body>
 </html>
@@ -47,4 +86,12 @@
 {{$t}}
 {{- end -}}
 {{- end -}}
+{{- end}}
+
+{{define "results" -}}
+<ul class="results">
+{{- range .Results}}
+  <li><a href="{{$.PageURL "" .Name}}">{{.Name}}</a>{{with .Summary}} <span class="muted">{{.}}</span>{{end}}</li>
+{{- end}}
+</ul>
 {{- end}}

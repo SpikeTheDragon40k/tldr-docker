@@ -5,10 +5,10 @@ import (
 	"strings"
 )
 
-// Content-Security-Policy for every response. No inline scripts or styles,
-// no third-party origins, no framing. v0.1 serves no JavaScript at all.
-const csp = "default-src 'none'; style-src 'self'; img-src 'self'; " +
-	"form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+// Content-Security-Policy for every response: same-origin scripts, styles
+// and fetches only, no inline code, no third-party origins, no framing.
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+	"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 const permissionsPolicy = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), " +
 	"magnetometer=(), microphone=(), payment=(), usb=(), interest-cohort=()"

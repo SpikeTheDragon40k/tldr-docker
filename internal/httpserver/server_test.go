@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -96,8 +97,8 @@ func TestSecurityHeaders(t *testing.T) {
 	for _, target := range []string{"/", "/tar", "/nope", "/api/status", "/static/style.css"} {
 		r := get(t, s, target, "Accept", browser)
 		h := r.header
-		if !strings.Contains(h.Get("Content-Security-Policy"), "frame-ancestors 'none'") ||
-			strings.Contains(h.Get("Content-Security-Policy"), "unsafe-inline") {
+		if c := h.Get("Content-Security-Policy"); !strings.Contains(c, "frame-ancestors 'none'") ||
+			!strings.Contains(c, "script-src 'self'") || strings.Contains(c, "unsafe") {
 			t.Errorf("%s: CSP = %q", target, h.Get("Content-Security-Policy"))
 		}
 		for k, v := range map[string]string{
@@ -118,12 +119,20 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 }
 
+var scriptTag = regexp.MustCompile(`<script[^>]*>`)
+
 func TestHTMLNoInlineCode(t *testing.T) {
 	s := newServer(t, nil)
-	for _, target := range []string{"/", "/tar", "/search?q=ta", "/missing"} {
+	for _, target := range []string{"/", "/tar", "/search?q=ta", "/missing", "/api", "/evil"} {
 		r := get(t, s, target, "Accept", browser)
-		for _, bad := range []string{"<script", "<style", " style=", " onerror=", " onclick=", "javascript:"} {
-			if strings.Contains(strings.ToLower(r.body), bad) {
+		for _, tag := range scriptTag.FindAllString(r.body, -1) {
+			if !strings.Contains(tag, ` src="`) && tag != `<script type="application/json" id="tldr-strings">` {
+				t.Errorf("%s: inline script %q", target, tag)
+			}
+		}
+		lower := strings.ToLower(r.body)
+		for _, bad := range []string{"<style", " style=", " onclick=", " onload=", `href="javascript:`} {
+			if strings.Contains(lower, bad) {
 				t.Errorf("%s: HTML contains %q", target, bad)
 			}
 		}
@@ -141,7 +150,7 @@ func TestHTMLEscapesPageContent(t *testing.T) {
 			t.Errorf("missing escaped %q", want)
 		}
 	}
-	for _, bad := range []string{"<script", "<img", "<b>", "\x1b"} {
+	for _, bad := range []string{"<script>alert", "<img", "<b>", "\x1b"} {
 		if strings.Contains(r.body, bad) {
 			t.Errorf("unescaped %q in HTML", bad)
 		}
@@ -155,23 +164,141 @@ func TestPageHTML(t *testing.T) {
 	s := newServer(t, nil)
 	r := get(t, s, "/tar?lang=it", "Accept", browser)
 	for _, want := range []string{
-		`<html lang="it">`,
+		`<html lang="it" data-base="/" data-lang="it" data-lang-set>`,
 		`<h1>tar</h1>`,
 		`<a href="/gzip?lang=it"><code>gzip</code></a>`,
-		`<span class="ph">percorso/del/file.tar</span>`,
-		`<a href="/linux/tar?lang=it">linux</a>`,
-		`<a href="/common/tar?lang=en">en</a>`,
+		`<span class="ph" data-ph="percorso/del/file.tar">percorso/del/file.tar</span>`,
+		`<input type="text" data-ph="percorso/del/file.tar"`,
+		`<a class="badge" href="/linux/tar?lang=it">linux</a>`,
+		`<a class="badge" lang="en" href="/common/tar?lang=en">English</a>`,
+		`<strong class="badge current" lang="it">Italiano</strong>`,
 		`https://github.com/tldr-pages/tldr/blob/main/pages.it/common/tar.md`,
 		`<input type="hidden" name="lang" value="it">`,
-		`pages v0.0-test · updated 2026-01-02`,
+		`pagine v0.0-test · aggiornate il 2026-01-02`,
+		`Modifica su GitHub`,
+		`<option value="it" selected>Italiano</option>`,
+		`<option value="common" selected>common</option>`,
+		`<form class="pref" action="/tar" method="get">`,
+		`"copied":"Copiato"`,
 	} {
 		if !strings.Contains(r.body, want) {
 			t.Errorf("page HTML missing %q", want)
 		}
 	}
 	r = get(t, s, "/gzip?lang=ar", "Accept", browser)
-	if !strings.Contains(r.body, `<article class="page" lang="ar" dir="rtl">`) {
+	if !strings.Contains(r.body, `<article class="page" lang="ar" dir="rtl"`) {
 		t.Error("RTL page without dir=rtl")
+	}
+	// No UI strings for Arabic: the interface falls back to English.
+	if !strings.Contains(r.body, `<html lang="en"`) || !strings.Contains(r.body, "Edit on GitHub") {
+		t.Error("UI did not fall back to English")
+	}
+}
+
+func TestLanguageFromBrowser(t *testing.T) {
+	s := newServer(t, nil)
+	tests := []struct{ header, wantLang, wantUI string }{
+		{"it-IT,it;q=0.9,en;q=0.8", "it", "it"},
+		{"pt-BR,pt;q=0.9", "pt_BR", "en"},
+		{"de-DE,de;q=0.9,it;q=0.5", "it", "it"},
+		{"", "en", "en"},
+	}
+	for _, tt := range tests {
+		r := get(t, s, "/tar", "Accept", browser, "Accept-Language", tt.header)
+		if !strings.Contains(r.body, `data-lang="`+tt.wantLang+`"`) || !strings.Contains(r.body, `<html lang="`+tt.wantUI+`"`) {
+			t.Errorf("Accept-Language %q: want lang %s, ui %s", tt.header, tt.wantLang, tt.wantUI)
+		}
+		if strings.Contains(r.body, "data-lang-set") {
+			t.Errorf("Accept-Language %q: language marked as explicitly chosen", tt.header)
+		}
+		if !strings.Contains(r.header.Get("Vary"), "Accept-Language") {
+			t.Error("missing Vary: Accept-Language")
+		}
+	}
+	// ?lang= wins, and terminal clients ignore Accept-Language.
+	r := get(t, s, "/tar?lang=en", "Accept", browser, "Accept-Language", "it")
+	if !strings.Contains(r.body, `data-lang="en"`) {
+		t.Error("?lang= did not override Accept-Language")
+	}
+	r = get(t, s, "/tar", "User-Agent", "curl/8", "Accept-Language", "it")
+	if !strings.Contains(r.body, "Archiving utility.") {
+		t.Error("text output followed Accept-Language")
+	}
+}
+
+func TestAcceptLanguage(t *testing.T) {
+	has := func(l string) bool {
+		switch l {
+		case "en", "it", "pt_BR", "zh", "zh_TW", "no":
+			return true
+		}
+		return false
+	}
+	for header, want := range map[string]string{
+		"it":                                     "it",
+		"en;q=0.1, it;q=0.9":                     "it",
+		"pt":                                     "pt_BR",
+		"zh-Hant-TW":                             "zh_TW",
+		"zh-HK":                                  "zh_TW",
+		"zh-CN":                                  "zh",
+		"nb-NO":                                  "no",
+		"fr-FR, de":                              "",
+		"*":                                      "",
+		"it;q=0":                                 "",
+		"x" + strings.Repeat(",x", 1000) + ",it": "",
+	} {
+		if got := acceptLanguage(header, has); got != want {
+			t.Errorf("acceptLanguage(%.30q) = %q, want %q", header, got, want)
+		}
+	}
+}
+
+func TestThemeParam(t *testing.T) {
+	s := newServer(t, nil)
+	r := get(t, s, "/tar?theme=dark", "Accept", browser)
+	if !strings.Contains(r.body, `data-theme="dark" data-theme-forced`) {
+		t.Error("?theme=dark not applied server-side")
+	}
+	if !strings.Contains(r.body, `href="/tar?theme=light" data-theme-set="light"`) {
+		t.Error("theme links do not work without JavaScript")
+	}
+	if !strings.Contains(r.body, `data-theme-set="dark" title="Dark" aria-pressed="true"`) {
+		t.Error("current theme not pressed")
+	}
+	r = get(t, s, "/tar?theme=%22evil", "Accept", browser)
+	if strings.Contains(r.body, "data-theme=") {
+		t.Error("invalid theme reflected")
+	}
+}
+
+func TestControlsKeepState(t *testing.T) {
+	s := newServer(t, nil)
+	r := get(t, s, "/search?q=ta&lang=it&platform=linux", "Accept", browser)
+	for _, want := range []string{
+		`<form class="pref" action="/search" method="get">`,
+		`<input type="hidden" name="q" value="ta">`,
+		`<input type="hidden" name="platform" value="linux">`,
+		`<option value="linux" selected>linux</option>`,
+	} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	s = newServer(t, map[string]string{"TLDR_BASE_PATH": "/docs"})
+	r = get(t, s, "/docs/linux/tar", "Accept", browser)
+	if !strings.Contains(r.body, `<form class="pref" action="/docs/tar" method="get">`) ||
+		!strings.Contains(r.body, `<form class="pref" action="/docs/linux/tar" method="get">`) {
+		t.Error("control forms ignore the base path")
+	}
+}
+
+func TestAPIDocs(t *testing.T) {
+	s := newServer(t, nil)
+	if r := get(t, s, "/api", "Accept", browser); r.code != 200 || !strings.Contains(r.body, "api/pages/{platform}/{cmd}") {
+		t.Errorf("api docs html: %d", r.code)
+	}
+	if r := get(t, s, "/api", "User-Agent", "curl/8"); r.code != 200 || !strings.Contains(r.body, "GET ") {
+		t.Errorf("api docs text: %d", r.code)
 	}
 }
 
@@ -337,6 +464,13 @@ func TestAPIIndex(t *testing.T) {
 	data, _ := io.ReadAll(zr)
 	if !json.Valid(data) {
 		t.Error("gzipped index is not JSON")
+	}
+	etag := r.header.Get("ETag")
+	if etag == "" {
+		t.Fatal("no ETag on index")
+	}
+	if r := get(t, s, "/api/index", "If-None-Match", etag); r.code != http.StatusNotModified {
+		t.Errorf("revalidation: %d", r.code)
 	}
 	r = get(t, s, "/api/index?lang=xx")
 	if !strings.Contains(r.body, `"language":"en"`) {
