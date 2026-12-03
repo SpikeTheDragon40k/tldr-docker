@@ -1,1 +1,134 @@
 # tldr-docker
+
+A self-hostable Docker image for [tldr-pages](https://github.com/tldr-pages/tldr):
+one small, always-running service that answers tldr lookups from `curl`, from a
+browser and over a JSON API. It works fully offline, because the pages are
+baked into the image.
+
+```console
+$ docker run -d -p 8080:8080 --read-only --cap-drop ALL ghcr.io/spikethedragon40k/tldr-docker
+$ curl localhost:8080/tar
+```
+
+> **Status: v0.1.** HTTP (text, HTML, JSON) is available. SSH access, runtime
+> page updates and the interactive web/terminal UIs are on the roadmap.
+
+## Usage
+
+| Request | Result |
+|---|---|
+| `curl host:8080/tar` | Colored page for `tar` (best platform) |
+| `curl host:8080/linux/tar` | Page for a specific platform |
+| `curl host:8080/tar?lang=it` | Page in another language (falls back to English) |
+| `curl host:8080/search?q=archive` | Search commands |
+| `curl host:8080/random` | A random page |
+| `curl host:8080/` | Usage help |
+
+Browsers get server-rendered HTML on the same URLs. Clients that ask for
+`text/html` get HTML; everything else gets text. Query options:
+
+- `lang=<code>`: language (`en`, `it`, `pt_BR`, …)
+- `platform=<name>`: preferred platform (`common`, `linux`, `osx`, `windows`, …)
+- `nocolor` / `color`: disable or force ANSI colors (on by default for curl, wget, HTTPie and xh)
+- `plain` / `html`: force text or HTML
+
+Shell alias:
+
+```sh
+tldr() { curl -fsS "localhost:8080/$1${2:+?lang=$2}"; }
+```
+
+### JSON API
+
+| Route | Description |
+|---|---|
+| `GET /api/status` | Pages version, update date, counts, languages, platforms |
+| `GET /api/pages/{platform}/{cmd}?lang=` | One page: description, examples with placeholder tokens, source link, raw Markdown |
+| `GET /api/search?q=&lang=` | Search results with summaries |
+| `GET /api/index?lang=` | All commands with platforms and summaries (gzip supported) |
+| `GET /healthz` | `ok` |
+
+The API is read-only, sets no cookies and allows cross-origin requests.
+
+## Configuration
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TLDR_HTTP_PORT` | `8080` | Listening port (never needs root) |
+| `TLDR_BASE_PATH` | `/` | Serve under a sub-path behind a reverse proxy |
+| `TLDR_LANG` | `en` | Default language |
+| `TLDR_PLATFORM` | `auto` | Preferred platform; `auto` tries `common`, `linux`, `osx`, `windows`, then the rest |
+| `TLDR_LOG_QUERIES` | `false` | Log queried command names (never client addresses) |
+| `TLDR_TRUSTED_PROXIES` | (none) | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (used for rate limiting) |
+| `TLDR_DATA_DIR` | `/data` | A `pages.tar.gz` here overrides the baked-in pages |
+| `TLDR_PAGES_FILE` | `/usr/share/tldr-server/pages.tar.gz` | Baked-in pages (archive or directory) |
+
+See [`compose.yaml`](compose.yaml) for a hardened Compose setup.
+
+### Reverse proxy
+
+tldr-server does not terminate TLS. Put it behind your proxy and, for
+correct per-client rate limits, set `TLDR_TRUSTED_PROXIES` to the proxy's
+address. To serve it under a sub-path, set `TLDR_BASE_PATH=/tldr`.
+
+## Updating pages
+
+Each image contains the tldr-pages release it was built with
+(`/api/status` shows the version). Images are rebuilt automatically when
+tldr-pages publishes a new release, and weekly for security fixes: pull a
+newer image to update. Runtime updates are planned.
+
+## Security
+
+- Distroless static base, single static binary, runs as UID 65532, no shell.
+- Works with `--read-only` and `--cap-drop ALL`.
+- Page content is treated as untrusted: control and escape characters are
+  stripped before terminal output, and HTML output is escaped. The page
+  archive is checked for unsafe paths and size limits.
+- Pages are verified against the release's SHA-256 checksums at build time.
+- Strict security headers (CSP without inline code, no framing, `nosniff`,
+  `no-referrer`), no cookies, no external requests from the browser.
+- Request size limits, timeouts and per-client rate limiting on search.
+- No third-party Go dependencies.
+- Images ship SBOM and provenance attestations and are signed with cosign:
+
+  ```sh
+  cosign verify ghcr.io/spikethedragon40k/tldr-docker:latest \
+    --certificate-identity-regexp '^https://github.com/spikethedragon40k/tldr-docker/' \
+    --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  ```
+
+## Image tags
+
+| Tag | Meaning |
+|---|---|
+| `latest` | Latest tldr-server release with the latest pages |
+| `vX.Y.Z`, `X.Y` | tldr-server release |
+| `YYYY.MM.DD` | Build date |
+| `pages-vX.Y` | Built with this tldr-pages release |
+
+Platforms: `linux/amd64`, `linux/arm64`, `linux/arm/v7`.
+
+## Development
+
+```sh
+go test -race ./...
+TLDR_PAGES_FILE=testdata/pages go run ./cmd/tldr-server serve
+go run ./cmd/fetch-pages -out pages.tar.gz          # real pages, verified
+TLDR_PAGES_FILE=pages.tar.gz go run ./cmd/tldr-server serve
+docker build -t tldr-server:dev .
+```
+
+Build arguments: `TLDR_PAGES_RELEASE` (tldr-pages tag, default `latest`),
+`TLDR_PAGES_SOURCE` (mirror base URL holding `tldr.zip` and
+`tldr.sha256sums`, for air-gapped builds) and `VERSION`.
+
+Renderer output is covered by golden files; refresh them with
+`go test ./internal/render -update` and review the diff.
+
+## License
+
+The tldr-server code is licensed under the [MIT License](LICENSE). The
+tldr pages bundled in the image are licensed under
+[CC BY-SA 4.0](LICENSE-PAGES) by the tldr-pages contributors. Both licenses
+are included in the image under `/usr/share/licenses/tldr-server/`.
