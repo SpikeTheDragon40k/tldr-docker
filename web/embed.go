@@ -3,7 +3,7 @@ package web
 
 import "embed"
 
-// FS contains templates/ and static/.
+// FS contains templates/, static/ and i18n/.
 //
-//go:embed templates static
+//go:embed templates static i18n
 var FS embed.FS
