@@ -1,0 +1,50 @@
+{{define "base" -}}
+<!DOCTYPE html>
+<html lang="{{.HTMLLang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{if .Title}}{{.Title}} · {{end}}tldr</title>
+<link rel="stylesheet" href="{{.Base}}static/style.css">
+<link rel="icon" href="{{.Base}}static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{.Base}}">tldr</a>
+  <form class="search" action="{{.Base}}search" method="get" role="search">
+    <label class="sr-only" for="q">Search commands</label>
+    <input id="q" name="q" type="search" value="{{.Query}}" placeholder="search commands…" maxlength="64" autocomplete="off" spellcheck="false">
+    {{- if .LangParam}}<input type="hidden" name="lang" value="{{.LangParam}}">{{end}}
+    <button type="submit">Search</button>
+  </form>
+</header>
+<main>
+{{template "content" .}}
+</main>
+<footer>
+  <p>
+    pages {{with .Info.Version}}{{.}}{{else}}unknown version{{end}}
+    {{- with .UpdatedAt}} · updated {{.}}{{end}}
+    · {{.Commands}} commands · {{.Languages}} languages
+    · <a href="{{.Base}}api/status">API</a>
+    · <a href="https://github.com/tldr-pages/tldr" rel="noopener noreferrer">tldr-pages</a>
+  </p>
+  <p class="muted">Pages licensed under <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a> · tldr-server {{.ServerVersion}}</p>
+</footer>
+</body>
+</html>
+{{- end}}
+
+{{define "inline" -}}
+{{- range .Spans -}}
+{{- $t := .Text -}}
+{{- if .IsCode -}}
+{{- with $.Root.PageFor $t}}<a href="{{$.Root.PageURL "" .}}"><code>{{$t}}</code></a>{{else}}<code>{{$t}}</code>{{end -}}
+{{- else if .IsLink -}}
+<a href="{{$t}}" rel="noopener noreferrer nofollow">{{$t}}</a>
+{{- else -}}
+{{$t}}
+{{- end -}}
+{{- end -}}
+{{- end}}

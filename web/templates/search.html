@@ -1,0 +1,16 @@
+{{define "content" -}}
+<h1>Search</h1>
+{{- if .Query}}
+{{- if .Results}}
+<ul class="results">
+{{- range .Results}}
+  <li><a href="{{$.PageURL "" .Name}}">{{.Name}}</a>{{with .Summary}} <span class="muted">{{.}}</span>{{end}}</li>
+{{- end}}
+</ul>
+{{- else}}
+<p>No commands match “{{.Query}}”.</p>
+{{- end}}
+{{- else}}
+<p>Type a command name above.</p>
+{{- end}}
+{{- end}}

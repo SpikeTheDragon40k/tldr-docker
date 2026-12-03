@@ -1,0 +1,13 @@
+{{define "content" -}}
+<section class="intro">
+  <h1>tldr</h1>
+  <p>Simplified, community-driven man pages from <a href="https://github.com/tldr-pages/tldr" rel="noopener noreferrer">tldr-pages</a>.</p>
+  <p><a class="button" href="{{.Base}}random">Random page</a></p>
+</section>
+<section>
+  <h2>From a terminal</h2>
+  <pre><code>curl {{.Origin}}tar
+curl {{.Origin}}linux/tar?lang=it
+curl {{.Origin}}search?q=archive</code></pre>
+</section>
+{{- end}}

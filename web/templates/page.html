@@ -1,0 +1,33 @@
+{{define "content" -}}
+{{- $root := . -}}
+{{- with .Result -}}
+{{- range $root.Notices}}<p class="notice" role="note">{{.}}</p>{{end}}
+<article class="page" lang="{{.Lang}}"{{if $root.RTL}} dir="rtl"{{end}}>
+  <h1>{{.Page.Title}}</h1>
+  <div class="description">
+  {{- range .Page.Description}}
+    <p>{{template "inline" ($root.Spans .)}}</p>
+  {{- end}}
+  </div>
+  <ol class="examples">
+  {{- range .Page.Examples}}
+    <li>
+      <p>{{template "inline" ($root.Spans .Description)}}</p>
+      <pre><code>{{range .Command}}{{if .Placeholder}}<span class="ph">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}</code></pre>
+    </li>
+  {{- end}}
+  </ol>
+</article>
+<aside class="meta">
+  <p>Platform:
+  {{- range $root.Platforms}} {{if eq . $root.Result.Platform}}<strong>{{.}}</strong>{{else}}<a href="{{$root.PageURL . $root.Result.Name}}">{{.}}</a>{{end}}{{end}}
+  </p>
+  {{- if gt (len $root.Translations) 1}}
+  <p>Languages:
+  {{- range $root.Translations}} {{if eq . $root.Result.Lang}}<strong>{{.}}</strong>{{else}}<a href="{{$root.LangURL .}}">{{.}}</a>{{end}}{{end}}
+  </p>
+  {{- end}}
+  <p><a href="{{$root.Source}}" rel="noopener noreferrer">Edit on GitHub</a></p>
+</aside>
+{{- end}}
+{{- end}}
