@@ -54,7 +54,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 // rateLimited applies the per-client rate limit to a handler.
 func (s *Server) rateLimited(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.limiter.allow(s.ips.of(r)) {
+		if !s.limiter.Allow(s.ips.of(r)) {
 			w.Header().Set("Retry-After", "1")
 			http.Error(w, "too many requests", http.StatusTooManyRequests)
 			return

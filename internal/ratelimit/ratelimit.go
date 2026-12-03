@@ -1,4 +1,5 @@
-package httpserver
+// Package ratelimit provides a per-address token bucket with bounded memory.
+package ratelimit
 
 import (
 	"net/netip"
@@ -6,17 +7,14 @@ import (
 	"time"
 )
 
-// Search rate limit per client IP.
 const (
-	searchRate  = 5.0 // tokens per second
-	searchBurst = 20.0
-	maxClients  = 100_000 // bound memory if flooded from many addresses
-	idleExpiry  = 5 * time.Minute
+	maxClients = 100_000 // bound memory if flooded from many addresses
+	idleExpiry = 5 * time.Minute
 )
 
-// rateLimiter is a per-key token bucket. Only addresses are kept in memory,
+// Limiter is a per-address token bucket. Only addresses are kept in memory,
 // and only for as long as they are active.
-type rateLimiter struct {
+type Limiter struct {
 	rate, burst float64
 	mu          sync.Mutex
 	buckets     map[netip.Addr]*bucket
@@ -30,8 +28,10 @@ type bucket struct {
 	last   time.Time
 }
 
-func newRateLimiter(rate, burst float64) *rateLimiter {
-	l := &rateLimiter{
+// New returns a limiter allowing rate events per second with the given burst.
+// Call Stop to release its cleanup goroutine.
+func New(rate, burst float64) *Limiter {
+	l := &Limiter{
 		rate: rate, burst: burst,
 		buckets: map[netip.Addr]*bucket{},
 		now:     time.Now,
@@ -41,7 +41,8 @@ func newRateLimiter(rate, burst float64) *rateLimiter {
 	return l
 }
 
-func (l *rateLimiter) allow(key netip.Addr) bool {
+// Allow reports whether key may perform one more event now.
+func (l *Limiter) Allow(key netip.Addr) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -63,7 +64,7 @@ func (l *rateLimiter) allow(key netip.Addr) bool {
 }
 
 // evictIdle drops buckets idle for longer than d. Caller holds l.mu.
-func (l *rateLimiter) evictIdle(now time.Time, d time.Duration) {
+func (l *Limiter) evictIdle(now time.Time, d time.Duration) {
 	for k, b := range l.buckets {
 		if now.Sub(b.last) >= d {
 			delete(l.buckets, k)
@@ -71,7 +72,7 @@ func (l *rateLimiter) evictIdle(now time.Time, d time.Duration) {
 	}
 }
 
-func (l *rateLimiter) cleanup() {
+func (l *Limiter) cleanup() {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
@@ -86,4 +87,5 @@ func (l *rateLimiter) cleanup() {
 	}
 }
 
-func (l *rateLimiter) stop() { l.stopOnce.Do(func() { close(l.done) }) }
+// Stop ends the cleanup goroutine.
+func (l *Limiter) Stop() { l.stopOnce.Do(func() { close(l.done) }) }

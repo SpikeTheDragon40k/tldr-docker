@@ -15,7 +15,14 @@ import (
 
 	"github.com/spikethedragon40k/tldr-docker/internal/config"
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
+	"github.com/spikethedragon40k/tldr-docker/internal/ratelimit"
 	"github.com/spikethedragon40k/tldr-docker/web"
+)
+
+// Search rate limit per client IP.
+const (
+	searchRate  = 5.0 // tokens per second
+	searchBurst = 20.0
 )
 
 // Server is the HTTP frontend. Create it with New.
@@ -27,7 +34,7 @@ type Server struct {
 	tmpl    map[string]*template.Template
 	cat     *web.Catalog
 	static  fs.FS
-	limiter *rateLimiter
+	limiter *ratelimit.Limiter
 	ips     clientIP
 	apiIdx  atomic.Pointer[indexCache]
 	handler http.Handler
@@ -39,7 +46,7 @@ func New(cfg *config.Config, store *pages.Store, version string, log *slog.Logge
 		cfg:     cfg,
 		version: version,
 		log:     log,
-		limiter: newRateLimiter(searchRate, searchBurst),
+		limiter: ratelimit.New(searchRate, searchBurst),
 		ips:     clientIP{trusted: cfg.TrustedProxies},
 	}
 	s.SetStore(store)
@@ -83,7 +90,7 @@ func (s *Server) HTTPServer(addr string) *http.Server {
 }
 
 // Stop releases background resources.
-func (s *Server) Stop() { s.limiter.stop() }
+func (s *Server) Stop() { s.limiter.Stop() }
 
 func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()

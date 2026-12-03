@@ -133,15 +133,7 @@ func (s *Server) notFound(w http.ResponseWriter, r *http.Request, st *pages.Stor
 		return
 	}
 	var b strings.Builder
-	if name != "" {
-		fmt.Fprintf(&b, "tldr: no page for %q.\n", name)
-	} else {
-		b.WriteString("tldr: invalid command name.\n")
-	}
-	if len(suggestions) > 0 {
-		fmt.Fprintf(&b, "Did you mean: %s?\n", strings.Join(suggestions, ", "))
-	}
-	b.WriteString("Missing a page? Contribute it: https://github.com/tldr-pages/tldr/blob/main/CONTRIBUTING.md\n")
+	render.NotFound(&b, name, suggestions)
 	s.text(w, http.StatusNotFound, b.String())
 }
 
@@ -162,16 +154,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b strings.Builder
-	width := 0
-	for _, n := range results {
-		width = max(width, len(n))
-	}
-	for _, n := range results {
-		fmt.Fprintf(&b, "%-*s  %s\n", width, n, st.Summary(n, p.lang))
-	}
-	if len(results) == 0 {
-		b.WriteString("No matches.\n")
-	}
+	render.List(&b, st, results, p.lang)
 	s.text(w, http.StatusOK, b.String())
 }
 

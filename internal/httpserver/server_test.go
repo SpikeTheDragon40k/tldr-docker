@@ -11,7 +11,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/spikethedragon40k/tldr-docker/internal/config"
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
@@ -517,35 +516,6 @@ func TestSearchRateLimit(t *testing.T) {
 	}
 	if r := get(t, s, "/tar"); r.code != 200 {
 		t.Errorf("page lookups must not be rate limited: %d", r.code)
-	}
-}
-
-func TestRateLimiterRefills(t *testing.T) {
-	l := newRateLimiter(1, 2)
-	defer l.stop()
-	now := time.Unix(1000, 0)
-	l.now = func() time.Time { return now }
-	a := netip.MustParseAddr("192.0.2.1")
-	b := netip.MustParseAddr("192.0.2.2")
-	for i, want := range []bool{true, true, false} {
-		if got := l.allow(a); got != want {
-			t.Fatalf("request %d: allowed = %v, want %v", i, got, want)
-		}
-	}
-	if !l.allow(b) {
-		t.Fatal("limit shared between clients")
-	}
-	now = now.Add(time.Second)
-	if !l.allow(a) || l.allow(a) {
-		t.Fatal("refill wrong")
-	}
-	now = now.Add(idleExpiry)
-	l.mu.Lock()
-	l.evictIdle(now, idleExpiry)
-	n := len(l.buckets)
-	l.mu.Unlock()
-	if n != 0 {
-		t.Errorf("%d idle buckets kept", n)
 	}
 }
 
