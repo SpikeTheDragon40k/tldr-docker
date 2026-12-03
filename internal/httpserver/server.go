@@ -16,6 +16,7 @@ import (
 	"github.com/spikethedragon40k/tldr-docker/internal/config"
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
 	"github.com/spikethedragon40k/tldr-docker/internal/ratelimit"
+	"github.com/spikethedragon40k/tldr-docker/internal/updater"
 	"github.com/spikethedragon40k/tldr-docker/web"
 )
 
@@ -38,6 +39,7 @@ type Server struct {
 	ips     clientIP
 	apiIdx  atomic.Pointer[indexCache]
 	handler http.Handler
+	updates atomic.Pointer[func() updater.Status]
 }
 
 // New creates a server for the given store.
@@ -70,6 +72,9 @@ func (s *Server) SetStore(st *pages.Store) {
 	s.store.Store(st)
 	s.apiIdx.Store(&indexCache{})
 }
+
+// SetUpdateStatus makes /api/status report the state of the pages updater.
+func (s *Server) SetUpdateStatus(f func() updater.Status) { s.updates.Store(&f) }
 
 // Handler returns the root HTTP handler, including base path handling and
 // security middleware.

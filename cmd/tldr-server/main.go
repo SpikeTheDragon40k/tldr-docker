@@ -1,4 +1,4 @@
-// Command tldr-server serves tldr pages over HTTP.
+// Command tldr-server serves tldr pages over HTTP and SSH.
 package main
 
 import (
@@ -12,9 +12,9 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime/debug"
 	"strconv"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,14 +22,12 @@ import (
 	"github.com/spikethedragon40k/tldr-docker/internal/httpserver"
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
 	"github.com/spikethedragon40k/tldr-docker/internal/render"
+	"github.com/spikethedragon40k/tldr-docker/internal/sshserver"
+	"github.com/spikethedragon40k/tldr-docker/internal/updater"
 )
 
 // version is set at build time with -ldflags "-X main.version=…".
 var version = "dev"
-
-// dataPagesFile is the name of a pages archive in the data directory that
-// takes precedence over the baked-in pages.
-const dataPagesFile = "pages.tar.gz"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -56,8 +54,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "query":
 		return query(cfg, args, stdout, stderr, log)
 	case "update":
-		fmt.Fprintln(stderr, "tldr-server: runtime updates arrive in a later version; pull a newer image to update pages")
-		return 2
+		return update(cfg, stdout, log)
 	case "version":
 		fmt.Fprintln(stdout, "tldr-server", version)
 		return 0
@@ -76,6 +73,8 @@ Commands:
   serve                       run the server (default)
   healthcheck                 check that the local server answers (for HEALTHCHECK)
   query <cmd> [-p P] [-L L]   print a page to stdout
+  update                      download the latest pages into the data directory
+                              (a running server picks them up within a minute)
   version                     print the version
 
 Configuration is read from TLDR_* environment variables; see the README.
@@ -84,7 +83,7 @@ Configuration is read from TLDR_* environment variables; see the README.
 // loadStore prefers pages in the data directory and falls back to the
 // baked-in pages if they are missing or invalid.
 func loadStore(cfg *config.Config, log *slog.Logger) (*pages.Store, error) {
-	if p := filepath.Join(cfg.DataDir, dataPagesFile); fileExists(p) {
+	if p := cfg.DataPagesFile(); fileExists(p) {
 		st, err := pages.Load(p)
 		if err == nil {
 			log.Info("loaded pages", "from", p, "version", st.Info().Version, "pages", st.PageCount())
@@ -121,27 +120,133 @@ func serve(cfg *config.Config, log *slog.Logger) int {
 	}
 	defer srv.Stop()
 
+	var sshSrv *sshserver.Server
+	var sshLn net.Listener
+	if cfg.SSHPort != 0 {
+		if sshSrv, err = newSSHServer(cfg, st, log); err != nil {
+			log.Error("cannot start ssh", "err", err)
+			return 1
+		}
+		if sshLn, err = net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(cfg.SSHPort))); err != nil {
+			log.Error("cannot start ssh", "err", err)
+			return 1
+		}
+	}
+
+	var current atomic.Pointer[pages.Store]
+	current.Store(st)
+	runner := &updater.Runner{
+		Source:   cfg.SourceURL,
+		Interval: cfg.UpdateInterval,
+		DataFile: cfg.DataPagesFile(),
+		Client:   updateClient(),
+		Log:      log,
+		Current:  current.Load,
+		Apply: func(st *pages.Store) {
+			current.Store(st)
+			srv.SetStore(st)
+			if sshSrv != nil {
+				sshSrv.SetStore(st)
+			}
+		},
+	}
+	srv.SetUpdateStatus(runner.Status)
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	hs := srv.HTTPServer(net.JoinHostPort("", strconv.Itoa(cfg.HTTPPort)))
-	errc := make(chan error, 1)
-	go func() { errc <- hs.ListenAndServe() }()
-	log.Info("tldr-server listening", "version", version, "http", hs.Addr, "base_path", cfg.BasePath)
+	errc := make(chan error, 2)
+	go func() { errc <- fmt.Errorf("http: %w", hs.ListenAndServe()) }()
+	if sshSrv != nil {
+		go func() {
+			if err := sshSrv.Serve(sshLn); err != nil {
+				errc <- fmt.Errorf("ssh: %w", err)
+			}
+		}()
+	}
+	runCtx, cancelRun := context.WithCancel(ctx)
+	runDone := make(chan struct{})
+	go func() {
+		defer close(runDone)
+		runner.Run(runCtx)
+	}()
+	sshAddr := "disabled"
+	if sshLn != nil {
+		sshAddr = sshLn.Addr().String()
+	}
+	log.Info("tldr-server listening", "version", version, "http", hs.Addr, "ssh", sshAddr, "base_path", cfg.BasePath)
 
+	code := 0
 	select {
 	case err := <-errc:
-		log.Error("http server failed", "err", err)
-		return 1
+		log.Error("server failed", "err", err)
+		code = 1
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
+	cancelRun()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := hs.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Error("shutdown", "err", err)
+		code = 1
+	}
+	if sshSrv != nil {
+		sshSrv.Shutdown(shutdownCtx)
+	}
+	<-runDone
+	return code
+}
+
+func newSSHServer(cfg *config.Config, st *pages.Store, log *slog.Logger) (*sshserver.Server, error) {
+	hostKey, err := sshserver.LoadOrCreateHostKey(cfg.HostKeyFile(), log)
+	if err != nil {
+		return nil, err
+	}
+	var keys *sshserver.AuthorizedKeys
+	if cfg.SSHAuth == config.SSHAuthKeys {
+		if keys, err = sshserver.LoadAuthorizedKeys(cfg.AuthorizedKeysFile(), log); err != nil {
+			return nil, fmt.Errorf("TLDR_SSH_AUTH=keys: %w", err)
+		}
+	}
+	return sshserver.New(cfg, st, hostKey, keys, version, log), nil
+}
+
+// updateClient downloads pages, honoring HTTPS_PROXY and friends.
+func updateClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Minute}
+}
+
+// update runs one refresh into the data directory.
+func update(cfg *config.Config, stdout io.Writer, log *slog.Logger) int {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	st, err := loadStore(cfg, quiet)
+	if err != nil {
+		st = nil // no usable pages: any valid release will do
+	}
+	r := &updater.Runner{
+		Source:      cfg.SourceURL,
+		DataFile:    cfg.DataPagesFile(),
+		Client:      updateClient(),
+		Log:         log,
+		Current:     func() *pages.Store { return st },
+		MustPersist: true,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	nst, err := r.Update(ctx)
+	switch {
+	case errors.Is(err, updater.ErrUnchanged):
+		fmt.Fprintf(stdout, "pages %s are up to date\n", st.Info().Version)
+		return 0
+	case err != nil:
+		log.Error("update failed", "err", err)
 		return 1
 	}
+	fmt.Fprintf(stdout, "updated pages to %s (%d pages) in %s\n", nst.Info().Version, nst.PageCount(), cfg.DataPagesFile())
 	return 0
 }
 

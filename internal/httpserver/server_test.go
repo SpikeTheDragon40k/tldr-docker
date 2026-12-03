@@ -14,6 +14,7 @@ import (
 
 	"github.com/spikethedragon40k/tldr-docker/internal/config"
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
+	"github.com/spikethedragon40k/tldr-docker/internal/updater"
 )
 
 func newServer(t *testing.T, env map[string]string) *Server {
@@ -575,5 +576,19 @@ func TestSetStore(t *testing.T) {
 	s.SetStore(st)
 	if r := get(t, s, "/api/index"); r.code != 200 {
 		t.Errorf("index after swap: %d", r.code)
+	}
+}
+
+func TestStatusReportsUpdater(t *testing.T) {
+	s := newServer(t, nil)
+	if r := get(t, s, "/api/status"); strings.Contains(r.body, `"update"`) {
+		t.Errorf("update status without an updater: %s", r.body)
+	}
+	s.SetUpdateStatus(func() updater.Status {
+		return updater.Status{Enabled: true, Interval: "24h0m0s", LastError: "boom"}
+	})
+	r := get(t, s, "/api/status")
+	if !strings.Contains(r.body, `"update":{"enabled":true,"interval":"24h0m0s","last_error":"boom"}`) {
+		t.Errorf("status: %s", r.body)
 	}
 }

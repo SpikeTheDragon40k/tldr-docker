@@ -14,6 +14,7 @@ import (
 
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
 	"github.com/spikethedragon40k/tldr-docker/internal/render"
+	"github.com/spikethedragon40k/tldr-docker/internal/updater"
 )
 
 const (
@@ -182,11 +183,12 @@ func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
 
 type apiStatus struct {
 	pages.Info
-	Commands      int      `json:"commands"`
-	Pages         int      `json:"pages"`
-	Languages     []string `json:"languages"`
-	Platforms     []string `json:"platforms"`
-	ServerVersion string   `json:"server_version"`
+	Commands      int             `json:"commands"`
+	Pages         int             `json:"pages"`
+	Languages     []string        `json:"languages"`
+	Platforms     []string        `json:"platforms"`
+	ServerVersion string          `json:"server_version"`
+	Update        *updater.Status `json:"update,omitempty"`
 }
 
 type apiItem struct {
@@ -224,7 +226,17 @@ func (s *Server) handleAPIStatus(w http.ResponseWriter, r *http.Request) {
 		Languages:     st.Languages(),
 		Platforms:     st.Platforms(),
 		ServerVersion: s.version,
+		Update:        s.updateStatus(),
 	})
+}
+
+func (s *Server) updateStatus() *updater.Status {
+	f := s.updates.Load()
+	if f == nil {
+		return nil
+	}
+	st := (*f)()
+	return &st
 }
 
 func (s *Server) handleAPISearch(w http.ResponseWriter, r *http.Request) {
@@ -380,6 +392,10 @@ func (s *Server) usage(r *http.Request, st *pages.Store) string {
 	if version == "" {
 		version = "unknown"
 	}
+	sshHint := ""
+	if s.cfg.SSHPort != 0 {
+		sshHint = fmt.Sprintf("SSH:      ssh -p %d <host> tar\n", s.cfg.SSHPort)
+	}
 	return fmt.Sprintf(`tldr-server: simplified man pages from tldr-pages
 
 Usage:
@@ -396,7 +412,7 @@ Options (query string):
   plain / html  force text or HTML output
 
 JSON API: %[1]sapi/status, %[1]sapi/search?q=, %[1]sapi/pages/<platform>/<cmd>
-
+%[5]s
 Pages %[2]s · %[3]d commands · %[4]d languages · pages are CC BY-SA 4.0
-`, o, version, len(st.Names()), len(st.Languages()))
+`, o, version, len(st.Names()), len(st.Languages()), sshHint)
 }
