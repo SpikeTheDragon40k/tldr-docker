@@ -1,0 +1,11 @@
+
+  [33mNo "osx" page found; showing the "linux" page.[0m
+
+  [1mapt[0m
+
+  Package management utility for Debian based distributions.
+  More information: [4mhttps://manned.org/apt.8[0m.
+
+  [32m- Update the list of available packages:[0m
+    [36msudo apt update[0m
+

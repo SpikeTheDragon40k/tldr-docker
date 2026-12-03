@@ -1,0 +1,13 @@
+
+  [1mevil[31m[0m
+
+  Description with ]0;pwned escapes, override and <script>alert(1)</script>.
+  More information: <javascript:alert(1)>.
+  Also see <https://example.com/"onmouseover="x>.
+
+  [32m- Literal braces \{\{ and a placeholder:[0m
+    [36mecho {{literal}} [3;4mvalue[0m[36m [3;4ma}[0m[36m [2J[0m
+
+  [32m- <img src=x onerror=alert(1)>:[0m
+    [36mcat [3;4m<b>file</b>[0m[36m[0m
+

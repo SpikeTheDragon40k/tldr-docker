@@ -1,0 +1,13 @@
+
+  [1mtar[0m
+
+  Archiving utility.
+  Often combined with a compression method, such as [1mgzip[0m or [1mbzip2[0m.
+  More information: [4mhttps://www.gnu.org/software/tar[0m.
+
+  [32m- [c]reate an archive and write it to a [f]ile:[0m
+    [36mtar cf [3;4mpath/to/target.tar[0m[36m [3;4mpath/to/file1 path/to/file2 ...[0m[36m[0m
+
+  [32m- E[x]tract an archive into the target directory:[0m
+    [36mtar xf [3;4mpath/to/source.tar[0m[36m [3;4m[-C|--directory][0m[36m [3;4mpath/to/directory[0m[36m[0m
+

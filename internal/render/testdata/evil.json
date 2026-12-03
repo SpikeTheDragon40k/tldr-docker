@@ -1,0 +1,53 @@
+{
+  "name": "evil",
+  "title": "evil[31m",
+  "platform": "common",
+  "language": "en",
+  "requested_platform": "common",
+  "requested_language": "en",
+  "description": [
+    "Description with ]0;pwned escapes, override and \u003cscript\u003ealert(1)\u003c/script\u003e.",
+    "More information: \u003cjavascript:alert(1)\u003e.",
+    "Also see \u003chttps://example.com/\"onmouseover=\"x\u003e."
+  ],
+  "examples": [
+    {
+      "description": "Literal braces \\{\\{ and a placeholder",
+      "command": "echo \\{\\{literal\\}\\} {{value}} {{a}}} [2J",
+      "tokens": [
+        {
+          "text": "echo {{literal}} "
+        },
+        {
+          "text": "value",
+          "placeholder": true
+        },
+        {
+          "text": " "
+        },
+        {
+          "text": "a}",
+          "placeholder": true
+        },
+        {
+          "text": " [2J"
+        }
+      ]
+    },
+    {
+      "description": "\u003cimg src=x onerror=alert(1)\u003e",
+      "command": "cat {{\u003cb\u003efile\u003c/b\u003e}}",
+      "tokens": [
+        {
+          "text": "cat "
+        },
+        {
+          "text": "\u003cb\u003efile\u003c/b\u003e",
+          "placeholder": true
+        }
+      ]
+    }
+  ],
+  "source": "https://github.com/tldr-pages/tldr/blob/main/pages/common/evil.md",
+  "markdown": "# evil[31m\n\n\u003e Description with ]0;pwned escapes, override and \u003cscript\u003ealert(1)\u003c/script\u003e.\n\u003e More information: \u003cjavascript:alert(1)\u003e.\n\u003e Also see \u003chttps://example.com/\"onmouseover=\"x\u003e.\n\n- Literal braces \\{\\{ and a placeholder:\n\n`echo \\{\\{literal\\}\\} {{value}} {{a}}} [2J`\n\n- \u003cimg src=x onerror=alert(1)\u003e:\n\n`cat {{\u003cb\u003efile\u003c/b\u003e}}`\n"
+}

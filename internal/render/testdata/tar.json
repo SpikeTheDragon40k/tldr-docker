@@ -1,0 +1,36 @@
+{
+  "name": "tar",
+  "title": "tar",
+  "platform": "common",
+  "language": "it",
+  "requested_platform": "common",
+  "requested_language": "it",
+  "description": [
+    "Utility di archiviazione.",
+    "Spesso combinato con un metodo di compressione, come `gzip`."
+  ],
+  "examples": [
+    {
+      "description": "Crea un archivio",
+      "command": "tar cf {{percorso/del/file.tar}} {{percorso/del/file}}",
+      "tokens": [
+        {
+          "text": "tar cf "
+        },
+        {
+          "text": "percorso/del/file.tar",
+          "placeholder": true
+        },
+        {
+          "text": " "
+        },
+        {
+          "text": "percorso/del/file",
+          "placeholder": true
+        }
+      ]
+    }
+  ],
+  "source": "https://github.com/tldr-pages/tldr/blob/main/pages.it/common/tar.md",
+  "markdown": "# tar\n\n\u003e Utility di archiviazione.\n\u003e Spesso combinato con un metodo di compressione, come `gzip`.\n\n- Crea un archivio:\n\n`tar cf {{percorso/del/file.tar}} {{percorso/del/file}}`\n"
+}
