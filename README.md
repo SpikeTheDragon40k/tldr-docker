@@ -10,8 +10,8 @@ $ docker run -d -p 8080:8080 --read-only --cap-drop ALL ghcr.io/spikethedragon40
 $ curl localhost:8080/tar
 ```
 
-> **Status: v0.1.** HTTP (text, HTML, JSON) is available. SSH access, runtime
-> page updates and the interactive web/terminal UIs are on the roadmap.
+> **Status: v0.2.** curl, web GUI and JSON API are available. SSH access,
+> runtime page updates and the terminal UI are on the roadmap.
 
 ## Usage
 
@@ -32,6 +32,31 @@ Browsers get server-rendered HTML on the same URLs. Clients that ask for
 - `nocolor` / `color`: disable or force ANSI colors (on by default for curl, wget, HTTPie and xh)
 - `plain` / `html`: force text or HTML
 
+### Web GUI
+
+Open `http://host:8080/` in a browser. Every page is server-rendered and
+works without JavaScript; with JavaScript you also get:
+
+- **Instant search** as you type (fuzzy, name matches first), with
+  <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to navigate and <kbd>Esc</kbd> to clear.
+- **Placeholder fill-in**: type a value once and it replaces that
+  placeholder in every command on the page; copying uses your values.
+- **Copy buttons** on every command (also on plain-HTTP intranets).
+- **Theme switch** (light / auto / dark) and **language switch** remembered
+  in the browser. One switch changes both the page content and the
+  interface; untranslated pages fall back to English with a notice.
+- **Recently viewed** pages on the home page.
+- **Shortcuts**: <kbd>/</kbd> search, <kbd>p</kbd> next platform,
+  <kbd>c</kbd> copy the first command.
+
+On the first visit the language follows the browser (`Accept-Language`).
+`?lang=`, `?platform=` and `?theme=` work in every URL. Nothing is stored on
+the server and no cookies are set: preferences live in your browser's
+`localStorage`.
+
+The interface is available in English and Italian; add a language by
+copying [`web/i18n/en.json`](web/i18n/en.json) to `web/i18n/<lang>.json`.
+
 Shell alias:
 
 ```sh
@@ -49,6 +74,7 @@ tldr() { curl -fsS "localhost:8080/$1${2:+?lang=$2}"; }
 | `GET /healthz` | `ok` |
 
 The API is read-only, sets no cookies and allows cross-origin requests.
+`GET /api` describes it. `/api/index` supports `ETag` revalidation.
 
 ## Configuration
 
@@ -57,7 +83,7 @@ The API is read-only, sets no cookies and allows cross-origin requests.
 | `TLDR_HTTP_PORT` | `8080` | Listening port (never needs root) |
 | `TLDR_BASE_PATH` | `/` | Serve under a sub-path behind a reverse proxy |
 | `TLDR_LANG` | `en` | Default language |
-| `TLDR_PLATFORM` | `auto` | Preferred platform; `auto` tries `common`, `linux`, `osx`, `windows`, then the rest |
+| `TLDR_PLATFORM` | `auto` | Preferred platform; `auto` tries `common`, `linux`, `osx`, `windows`, then the rest. A platform's page wins over a translation of another platform's page, as in the official clients |
 | `TLDR_LOG_QUERIES` | `false` | Log queried command names (never client addresses) |
 | `TLDR_TRUSTED_PROXIES` | (none) | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (used for rate limiting) |
 | `TLDR_DATA_DIR` | `/data` | A `pages.tar.gz` here overrides the baked-in pages |
@@ -86,8 +112,10 @@ newer image to update. Runtime updates are planned.
   stripped before terminal output, and HTML output is escaped. The page
   archive is checked for unsafe paths and size limits.
 - Pages are verified against the release's SHA-256 checksums at build time.
-- Strict security headers (CSP without inline code, no framing, `nosniff`,
-  `no-referrer`), no cookies, no external requests from the browser.
+- Strict security headers (CSP with same-origin scripts only and no inline
+  code, no framing, `nosniff`, `no-referrer`), no cookies, no external
+  requests from the browser. Page content is inserted with `textContent`,
+  never as HTML.
 - Request size limits, timeouts and per-client rate limiting on search.
 - No third-party Go dependencies.
 - Images ship SBOM and provenance attestations and are signed with cosign:
@@ -113,6 +141,7 @@ Platforms: `linux/amd64`, `linux/arm64`, `linux/arm/v7`.
 
 ```sh
 go test -race ./...
+node --test web/jstest/*.test.mjs                  # JavaScript unit tests, no npm needed
 TLDR_PAGES_FILE=testdata/pages go run ./cmd/tldr-server serve
 go run ./cmd/fetch-pages -out pages.tar.gz          # real pages, verified
 TLDR_PAGES_FILE=pages.tar.gz go run ./cmd/tldr-server serve
