@@ -131,7 +131,7 @@ newer image to update. Runtime updates are planned.
 | Tag | Meaning |
 |---|---|
 | `latest` | Latest tldr-server release with the latest pages |
-| `vX.Y.Z`, `X.Y` | tldr-server release |
+| `X.Y.Z`, `X.Y` | tldr-server release (git tag `vX.Y.Z`) |
 | `YYYY.MM.DD` | Build date |
 | `pages-vX.Y` | Built with this tldr-pages release |
 

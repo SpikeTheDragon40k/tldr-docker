@@ -52,9 +52,18 @@ jobs:
         with:
           images: ${{ steps.image.outputs.name }}
           tags: ${{ inputs.tags }}
+          # metadata-action fills labels from the GitHub repository; override
+          # the ones it gets wrong (the license must include the pages').
           labels: |
+            org.opencontainers.image.title=tldr-server
+            org.opencontainers.image.description=Self-hosted tldr pages over HTTP: curl, browser and JSON API
+            org.opencontainers.image.licenses=MIT AND CC-BY-SA-4.0
             org.opencontainers.image.version=${{ inputs.version }}
             io.github.tldr-pages.release=${{ inputs.pages_release }}
+          annotations: |
+            org.opencontainers.image.title=tldr-server
+            org.opencontainers.image.description=Self-hosted tldr pages over HTTP: curl, browser and JSON API
+            org.opencontainers.image.licenses=MIT AND CC-BY-SA-4.0
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -64,6 +73,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
           build-args: |
             TLDR_PAGES_RELEASE=${{ inputs.pages_release }}
             VERSION=${{ inputs.version }}
