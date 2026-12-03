@@ -9,3 +9,4 @@
 !LICENSE-PAGES
 **/*_test.go
 **/testdata/
+web/jstest/
