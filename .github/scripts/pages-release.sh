@@ -4,8 +4,9 @@
 # .../releases/download/<tag>/<asset>; the tag is validated before use.
 set -euo pipefail
 
-location="$(curl -fsSI https://github.com/tldr-pages/tldr/releases/latest/download/tldr.sha256sums \
-  | tr -d '\r' | awk 'tolower($1) == "location:" { print $2; exit }')"
+# Read the whole header block (no early exit) so pipefail never sees SIGPIPE.
+headers="$(curl -fsSI https://github.com/tldr-pages/tldr/releases/latest/download/tldr.sha256sums)"
+location="$(tr -d '\r' <<<"$headers" | awk 'tolower($1) == "location:" && !found { print $2; found = 1 }')"
 tag="$(sed -nE 's#^https://github\.com/tldr-pages/tldr/releases/download/([^/]+)/tldr\.sha256sums$#\1#p' <<<"$location")"
 if [[ ! "$tag" =~ ^v[0-9]+(\.[0-9]+){0,2}$ ]]; then
   echo "unexpected tldr-pages release redirect: '$location'" >&2
