@@ -1,0 +1,29 @@
+# tldr-server: curl, browser and JSON API on one port.
+#   docker compose up -d
+#   curl localhost:8080/tar
+services:
+  tldr:
+    image: ghcr.io/spikethedragon40k/tldr-docker:latest
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      TLDR_LANG: en
+      # TLDR_PLATFORM: linux
+      # TLDR_BASE_PATH: /tldr
+      # TLDR_TRUSTED_PROXIES: 172.16.0.0/12
+    volumes:
+      - tldr-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          pids: 64
+
+volumes:
+  tldr-data:
