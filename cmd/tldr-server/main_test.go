@@ -34,7 +34,7 @@ func TestCommands(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "Archiving utility.") || strings.Contains(out, "\x1b") {
 		t.Errorf("query: %d %q %q", code, out, errOut)
 	}
-	code, out, _ = runCmd(t, "query", "-L", "it", "tar", "-p", "linux")
+	code, out, _ = runCmd(t, "query", "-L", "it", "tar", "-p", "osx")
 	if code != 0 || !strings.Contains(out, "Utility di archiviazione.") {
 		t.Errorf("query -L it: %d %q", code, out)
 	}

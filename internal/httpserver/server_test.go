@@ -275,7 +275,7 @@ func TestAPI(t *testing.T) {
 		t.Errorf("headers = %v", r.header)
 	}
 
-	r = get(t, s, "/api/pages/linux/tar?lang=it")
+	r = get(t, s, "/api/pages/osx/tar?lang=it")
 	var page struct {
 		Name, Platform, Language string
 		Examples                 []struct{ Command string }

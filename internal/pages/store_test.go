@@ -63,7 +63,7 @@ func TestResolve(t *testing.T) {
 		{"open", "", "en", "osx", "en", false, false},
 		{"open", "windows", "en", "windows", "en", false, false},
 		{"tar", "", "it", "common", "it", false, false},
-		{"tar", "linux", "it", "common", "it", false, false},
+		{"tar", "linux", "it", "linux", "en", false, true},
 		{"tar", "", "de", "common", "en", false, true},
 		{"gzip", "", "pt_BR", "common", "pt_BR", false, false},
 		{"gzip", "", "pt_PT", "common", "en", false, true},

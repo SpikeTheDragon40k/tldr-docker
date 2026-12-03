@@ -313,10 +313,11 @@ func (r *Result) PlatformFallback() bool {
 // LangFallback reports whether the page is in another language than requested.
 func (r *Result) LangFallback() bool { return r.Lang != r.RequestedLang }
 
-// Resolve finds the best page for a command. Languages are tried in order
-// lang, its base language (pt_BR → pt), DefaultLang. Within a language,
-// platforms are tried in order: platform, common, then all others
-// (linux, osx and windows first when no platform is preferred).
+// Resolve finds the best page for a command, like the official clients:
+// platforms are tried in order platform, common, then all others (linux,
+// osx and windows first when no platform is preferred), and for each
+// platform the languages lang, its base language (pt_BR → pt), DefaultLang.
+// An explicitly chosen platform therefore wins over a translation.
 func (s *Store) Resolve(name, platform, lang string) (*Result, bool) {
 	c := s.cmds[NormalizeName(name)]
 	if c == nil {
@@ -325,8 +326,8 @@ func (s *Store) Resolve(name, platform, lang string) (*Result, bool) {
 	if lang == "" {
 		lang = DefaultLang
 	}
-	for _, l := range langOrder(lang) {
-		for _, p := range s.platformOrder(platform) {
+	for _, p := range s.platformOrder(platform) {
+		for _, l := range langOrder(lang) {
 			if e := c.pages[key{l, p}]; e != nil {
 				return &Result{
 					Page: Parse(e.raw), Raw: e.raw, Name: c.name,
