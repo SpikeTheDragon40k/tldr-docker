@@ -62,25 +62,47 @@ type Release struct {
 	Source  string
 }
 
-var tagRe = regexp.MustCompile(`/releases/download/([^/]+)/`)
+var (
+	tagRe     = regexp.MustCompile(`/releases/download/([^/]+)/`)
+	versionRe = regexp.MustCompile(`^v[0-9]+(\.[0-9]+){0,3}$`)
+)
+
+// getter reads a release asset of at most limit bytes and returns it with
+// the URL it was finally served from.
+type getter func(name string, limit int64) ([]byte, string, error)
+
+func newGetter(ctx context.Context, client *http.Client, source string) getter {
+	if IsURL(source) {
+		return func(name string, limit int64) ([]byte, string, error) {
+			return getHTTP(ctx, client, strings.TrimSuffix(source, "/")+"/"+name, limit)
+		}
+	}
+	return func(name string, limit int64) ([]byte, string, error) {
+		return readLimited(filepath.Join(source, name), limit)
+	}
+}
+
+// IsURL reports whether source is an http(s) URL rather than a directory.
+func IsURL(source string) bool {
+	return strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://")
+}
+
+// LatestSum downloads only the checksum file and returns the SHA-256 of the
+// archive, so an unchanged release can be skipped cheaply.
+func LatestSum(ctx context.Context, client *http.Client, source string) (string, error) {
+	sums, _, err := newGetter(ctx, client, source)(SumsAsset, maxSumsSize)
+	if err != nil {
+		return "", err
+	}
+	return checksumFor(sums, ArchiveAsset)
+}
 
 // Fetch downloads the checksum file and the archive from source and verifies
 // the archive. source is an http(s) base URL or a local directory holding
 // both assets (for air-gapped builds).
 func Fetch(ctx context.Context, client *http.Client, source string) (*Release, error) {
-	var get func(context.Context, string, int64) ([]byte, string, error)
-	if strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://") {
-		get = func(_ context.Context, name string, limit int64) ([]byte, string, error) {
-			return getHTTP(ctx, client, strings.TrimSuffix(source, "/")+"/"+name, limit)
-		}
-	} else {
-		dir := source
-		get = func(_ context.Context, name string, limit int64) ([]byte, string, error) {
-			return readLimited(filepath.Join(dir, name), limit)
-		}
-	}
-
-	sums, _, err := get(ctx, SumsAsset, maxSumsSize)
+	get := newGetter(ctx, client, source)
+	sums, _, err := get(SumsAsset, maxSumsSize)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +110,7 @@ func Fetch(ctx context.Context, client *http.Client, source string) (*Release, e
 	if err != nil {
 		return nil, err
 	}
-	data, finalURL, err := get(ctx, ArchiveAsset, maxArchiveSize)
+	data, finalURL, err := get(ArchiveAsset, maxArchiveSize)
 	if err != nil {
 		return nil, err
 	}
@@ -100,6 +122,9 @@ func Fetch(ctx context.Context, client *http.Client, source string) (*Release, e
 	rel := &Release{Zip: data, SHA256: got, Source: source}
 	if m := tagRe.FindStringSubmatch(finalURL); m != nil {
 		rel.Version = m[1]
+	} else if v := path.Base(strings.TrimSuffix(source, "/")); versionRe.MatchString(v) {
+		// A mirror laid out by release, such as https://mirror/tldr/v2.3.
+		rel.Version = v
 	}
 	return rel, nil
 }

@@ -95,6 +95,15 @@ func Load(p string) (*Store, error) {
 	return b.build()
 }
 
+// LoadArchive reads pages from a .tar.gz stream in tldr-pages layout.
+func LoadArchive(r io.Reader) (*Store, error) {
+	b := newBuilder()
+	if err := b.addTarGz(r); err != nil {
+		return nil, fmt.Errorf("load pages: %w", err)
+	}
+	return b.build()
+}
+
 type builder struct {
 	s     *Store
 	total int64
