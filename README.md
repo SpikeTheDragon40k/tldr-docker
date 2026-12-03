@@ -2,16 +2,19 @@
 
 A self-hostable Docker image for [tldr-pages](https://github.com/tldr-pages/tldr):
 one small, always-running service that answers tldr lookups from `curl`, from a
-browser and over a JSON API. It works fully offline, because the pages are
-baked into the image.
+browser, over a JSON API and over `ssh`. It works fully offline, because the
+pages are baked into the image, and keeps them up to date when it can reach
+the internet.
 
 ```console
-$ docker run -d -p 8080:8080 --read-only --cap-drop ALL ghcr.io/spikethedragon40k/tldr-docker
+$ docker run -d -p 8080:8080 -p 2222:2222 -v tldr-data:/data \
+    --read-only --cap-drop ALL ghcr.io/spikethedragon40k/tldr-docker
 $ curl localhost:8080/tar
+$ ssh -p 2222 localhost tar
 ```
 
-> **Status: v0.2.** curl, web GUI and JSON API are available. SSH access,
-> runtime page updates and the terminal UI are on the roadmap.
+> **Status: v0.3.** curl, web GUI, JSON API, SSH lookups and runtime page
+> updates are available. The interactive terminal UI over SSH is next.
 
 ## Usage
 
@@ -63,11 +66,47 @@ Shell alias:
 tldr() { curl -fsS "localhost:8080/$1${2:+?lang=$2}"; }
 ```
 
+### SSH
+
+```console
+$ ssh -p 2222 host tar                # show a page
+$ ssh -p 2222 host git commit         # multi-word commands
+$ ssh -p 2222 host tar -p osx -L it   # platform and language
+$ ssh -p 2222 host -- -s archive      # search
+$ ssh -p 2222 host -- -r              # random page
+$ ssh -p 2222 host                    # usage
+```
+
+Options: `-p`/`--platform`, `-L`/`--language`, `-s`/`--search`,
+`-r`/`--random`, `-v`/`--version`, `--no-color`. Put a `--` before a leading
+option so your ssh client passes it on. Any user name works.
+
+The SSH server is built in (no OpenSSH, no shell). It only answers lookups:
+command names must match `^[a-z0-9][a-z0-9._+-]{0,63}$`, and shells,
+SFTP and other subsystems, port and agent forwarding, X11 and environment
+variables are all refused. Each connection serves one lookup.
+
+The host key (Ed25519) is generated on first start and kept in
+`/data/ssh_host_ed25519_key`, so the fingerprint stays the same across
+restarts and image updates; its fingerprint is logged at startup. Without a
+writable `/data` the key changes on every restart.
+
+To restrict access, set `TLDR_SSH_AUTH=keys` and put an OpenSSH
+`authorized_keys` file at `/data/authorized_keys`. Changes to it apply
+without a restart; key options (`from=`, `command=`, …) are not supported
+and make the file invalid, and an invalid or removed file denies everyone.
+
+Shell alias:
+
+```sh
+tldr() { ssh -p 2222 tldr.example.internal "$@"; }
+```
+
 ### JSON API
 
 | Route | Description |
 |---|---|
-| `GET /api/status` | Pages version, update date, counts, languages, platforms |
+| `GET /api/status` | Pages version, update date, counts, languages, platforms, updater state |
 | `GET /api/pages/{platform}/{cmd}?lang=` | One page: description, examples with placeholder tokens, source link, raw Markdown |
 | `GET /api/search?q=&lang=` | Search results with summaries |
 | `GET /api/index?lang=` | All commands with platforms and summaries (gzip supported) |
@@ -80,13 +119,17 @@ The API is read-only, sets no cookies and allows cross-origin requests.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TLDR_HTTP_PORT` | `8080` | Listening port (never needs root) |
+| `TLDR_HTTP_PORT` | `8080` | HTTP port (never needs root) |
+| `TLDR_SSH_PORT` | `2222` | SSH port; `0` disables SSH |
+| `TLDR_SSH_AUTH` | `none` | `none`: anyone may connect; `keys`: only keys in `/data/authorized_keys` |
+| `TLDR_UPDATE_INTERVAL` | `24h` | How often to check for new pages (`12h`, `7d`, …, at least `1h`); `0` disables runtime updates |
+| `TLDR_SOURCE_URL` | GitHub releases | Where to get pages: a base URL holding `tldr.zip` and `tldr.sha256sums` (an internal mirror), or a directory inside the container |
 | `TLDR_BASE_PATH` | `/` | Serve under a sub-path behind a reverse proxy |
 | `TLDR_LANG` | `en` | Default language |
 | `TLDR_PLATFORM` | `auto` | Preferred platform; `auto` tries `common`, `linux`, `osx`, `windows`, then the rest. A platform's page wins over a translation of another platform's page, as in the official clients |
 | `TLDR_LOG_QUERIES` | `false` | Log queried command names (never client addresses) |
 | `TLDR_TRUSTED_PROXIES` | (none) | Comma-separated IPs/CIDRs whose `X-Forwarded-For` is trusted (used for rate limiting) |
-| `TLDR_DATA_DIR` | `/data` | A `pages.tar.gz` here overrides the baked-in pages |
+| `TLDR_DATA_DIR` | `/data` | Updated pages, SSH host key and `authorized_keys`. A `pages.tar.gz` here overrides the baked-in pages |
 | `TLDR_PAGES_FILE` | `/usr/share/tldr-server/pages.tar.gz` | Baked-in pages (archive or directory) |
 
 See [`compose.yaml`](compose.yaml) for a hardened Compose setup.
@@ -99,10 +142,32 @@ address. To serve it under a sub-path, set `TLDR_BASE_PATH=/tldr`.
 
 ## Updating pages
 
-Each image contains the tldr-pages release it was built with
-(`/api/status` shows the version). Images are rebuilt automatically when
-tldr-pages publishes a new release, and weekly for security fixes: pull a
-newer image to update. Runtime updates are planned.
+Each image contains the tldr-pages release it was built with, so it works
+offline from the first start. Images are rebuilt automatically when
+tldr-pages publishes a new release, and weekly for security fixes.
+
+The running server also updates its pages: every `TLDR_UPDATE_INTERVAL` it
+downloads the release's checksum file and, only if the archive changed,
+the archive itself. A new release is verified against its SHA-256 checksum,
+unpacked with path and size limits, fully parsed, and refused if it would
+remove more than half of the pages. Only then is it swapped in, atomically
+and without a restart, and saved to `/data/pages.tar.gz`, which takes
+precedence over the baked-in pages on the next start. If anything fails,
+the current pages stay in place and the server retries within the hour.
+`/api/status` shows the version and the updater's last check, last update,
+next check and last error.
+
+Memory use is about 50 MB, briefly about 110 MB while an update is
+swapped in (old and new pages coexist); allow at least 160 MB if you set a
+memory limit, or disable runtime updates.
+
+To update now, run `docker exec <container> /tldr-server update`; the
+running server picks up the new pages within a minute.
+
+For an air-gapped network, mirror the two release assets internally and set
+`TLDR_SOURCE_URL` to their base URL (a path ending in the release tag, such
+as `https://mirror.internal/tldr/v2.3`, also sets the version shown), or set
+`TLDR_UPDATE_INTERVAL=0` to rely on image updates only.
 
 ## Security
 
@@ -111,13 +176,21 @@ newer image to update. Runtime updates are planned.
 - Page content is treated as untrusted: control and escape characters are
   stripped before terminal output, and HTML output is escaped. The page
   archive is checked for unsafe paths and size limits.
-- Pages are verified against the release's SHA-256 checksums at build time.
+- Pages are verified against the release's SHA-256 checksums at build time
+  and at every runtime update; an update never replaces working pages with
+  broken ones.
+- SSH: lookups only. No shell, no SFTP, no forwarding of any kind, no
+  environment variables, one lookup per connection, optional public-key
+  access control. The server does not reveal its version in the SSH banner.
 - Strict security headers (CSP with same-origin scripts only and no inline
   code, no framing, `nosniff`, `no-referrer`), no cookies, no external
   requests from the browser. Page content is inserted with `textContent`,
   never as HTML.
-- Request size limits, timeouts and per-client rate limiting on search.
-- No third-party Go dependencies.
+- Request size limits, timeouts and per-client rate limiting on HTTP
+  search; on SSH, per-client connection rate limits, concurrent connection
+  limits (overall and per client) and handshake and session timeouts.
+- One third-party Go dependency, the Go project's own
+  [`golang.org/x/crypto`](https://pkg.go.dev/golang.org/x/crypto/ssh) for SSH.
 - Images ship SBOM and provenance attestations and are signed with cosign:
 
   ```sh
@@ -142,7 +215,8 @@ Platforms: `linux/amd64`, `linux/arm64`, `linux/arm/v7`.
 ```sh
 go test -race ./...
 node --test web/jstest/*.test.mjs                  # JavaScript unit tests, no npm needed
-TLDR_PAGES_FILE=testdata/pages go run ./cmd/tldr-server serve
+TLDR_PAGES_FILE=testdata/pages TLDR_DATA_DIR=/tmp/tldr go run ./cmd/tldr-server serve
+ssh -p 2222 localhost tar
 go run ./cmd/fetch-pages -out pages.tar.gz          # real pages, verified
 TLDR_PAGES_FILE=pages.tar.gz go run ./cmd/tldr-server serve
 docker build -t tldr-server:dev .
@@ -150,7 +224,8 @@ docker build -t tldr-server:dev .
 
 Build arguments: `TLDR_PAGES_RELEASE` (tldr-pages tag, default `latest`),
 `TLDR_PAGES_SOURCE` (mirror base URL holding `tldr.zip` and
-`tldr.sha256sums`, for air-gapped builds) and `VERSION`.
+`tldr.sha256sums`, for air-gapped builds), `GOPROXY` (Go module proxy, for
+air-gapped builds) and `VERSION`.
 
 Renderer output is covered by golden files; refresh them with
 `go test ./internal/render -update` and review the diff.

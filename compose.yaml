@@ -1,17 +1,23 @@
-# tldr-server: curl, browser and JSON API on one port.
+# tldr-server: curl, browser and JSON API on one port, ssh on another.
 #   docker compose up -d
 #   curl localhost:8080/tar
+#   ssh -p 2222 localhost tar
 services:
   tldr:
     image: ghcr.io/spikethedragon40k/tldr-docker:latest
     build: .
     ports:
       - "8080:8080"
+      - "2222:2222"
     environment:
       TLDR_LANG: en
       # TLDR_PLATFORM: linux
       # TLDR_BASE_PATH: /tldr
       # TLDR_TRUSTED_PROXIES: 172.16.0.0/12
+      # TLDR_SSH_PORT: 0              # disable SSH
+      # TLDR_SSH_AUTH: keys           # only keys in /data/authorized_keys
+      # TLDR_UPDATE_INTERVAL: 0       # no runtime page updates (offline)
+      # TLDR_SOURCE_URL: https://mirror.example/tldr  # internal mirror
     volumes:
       - tldr-data:/data
     read_only: true
@@ -22,7 +28,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 128M
+          memory: 192M # ~50 MB idle, ~110 MB peak while swapping in a pages update
           pids: 64
 
 volumes:
