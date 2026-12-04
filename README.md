@@ -256,7 +256,7 @@ as `https://mirror.internal/tldr/v2.3`, also sets the version shown), or set
 
   ```sh
   cosign verify ghcr.io/spikethedragon40k/tldr-docker:latest \
-    --certificate-identity-regexp '^https://github.com/spikethedragon40k/tldr-docker/' \
+    --certificate-identity-regexp '^https://github.com/SpikeTheDragon40k/tldr-docker/\.github/workflows/publish\.yml@refs/(tags/v|heads/main)' \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
   ```
 
