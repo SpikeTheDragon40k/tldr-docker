@@ -29,7 +29,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 192M # ~50 MB idle, ~110 MB peak while swapping in a pages update
+          memory: 192M # ~75 MB idle; GOMEMLIMIT in the image is 128MiB
           pids: 64
 
 volumes:

@@ -1,0 +1,30 @@
+# No internet access: pages come from an internal mirror, or only from the image.
+# Mirror the two assets of a tldr-pages release (tldr.zip and tldr.sha256sums)
+# under a URL ending in the release tag; the tag becomes the version shown.
+#   docker compose -f air-gapped.yaml up -d
+services:
+  tldr:
+    image: registry.internal/tldr-docker:latest # the image, copied to your registry
+    ports:
+      - "8080:8080"
+      - "2222:2222"
+    environment:
+      TLDR_SOURCE_URL: https://mirror.internal/tldr/v2.3
+      TLDR_UPDATE_INTERVAL: 24h
+      # Or no mirror at all: serve the pages baked into the image.
+      # TLDR_UPDATE_INTERVAL: 0
+    volumes:
+      - tldr-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+          pids: 64
+
+volumes:
+  tldr-data:

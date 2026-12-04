@@ -1,0 +1,35 @@
+# SSH only for listed public keys. Put them in ./authorized_keys (OpenSSH format).
+# With no readable authorized_keys, every SSH login is refused.
+#   docker compose -f ssh-keys-only.yaml up -d
+#   ssh -p 2222 -i ~/.ssh/id_ed25519 localhost tar
+services:
+  tldr:
+    image: ghcr.io/spikethedragon40k/tldr-docker:latest
+    ports:
+      - "8080:8080"
+      - "2222:2222"
+    environment:
+      TLDR_SSH_AUTH: keys
+    configs:
+      - source: authorized_keys
+        target: /data/authorized_keys
+        mode: 0444
+    volumes:
+      - tldr-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+          pids: 64
+
+configs:
+  authorized_keys:
+    file: ./authorized_keys
+
+volumes:
+  tldr-data:

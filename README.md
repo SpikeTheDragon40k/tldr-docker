@@ -13,8 +13,11 @@ $ curl localhost:8080/tar
 $ ssh -p 2222 localhost tar
 ```
 
-> **Status: v0.4.** curl, web GUI, JSON API, SSH lookups, an interactive
-> terminal browser over SSH and runtime page updates are available.
+![Interactive browser over SSH](docs/media/tui.gif)
+
+| Web, light | Web, dark | Fill in placeholders |
+|---|---|---|
+| ![tar page, light theme](docs/media/web-page-light.jpg) | ![tar page, dark theme](docs/media/web-page-dark.jpg) | ![placeholders filled in](docs/media/web-placeholders.jpg) |
 
 ## Usage
 
@@ -193,7 +196,15 @@ The API is read-only, sets no cookies and allows cross-origin requests.
 | `TLDR_DATA_DIR` | `/data` | Updated pages, SSH host key and `authorized_keys`. A `pages.tar.gz` here overrides the baked-in pages |
 | `TLDR_PAGES_FILE` | `/usr/share/tldr-server/pages.tar.gz` | Baked-in pages (archive or directory) |
 
-See [`compose.yaml`](compose.yaml) for a hardened Compose setup.
+See [`compose.yaml`](compose.yaml) for a hardened Compose setup, and
+[`docs/compose/`](docs/compose) for complete examples:
+
+| File | Setup |
+|---|---|
+| [`reverse-proxy.yaml`](docs/compose/reverse-proxy.yaml) | Behind Caddy with HTTPS, under `/tldr`, trusted proxy for rate limits |
+| [`air-gapped.yaml`](docs/compose/air-gapped.yaml) | No internet: internal mirror, or baked-in pages only |
+| [`ssh-keys-only.yaml`](docs/compose/ssh-keys-only.yaml) | SSH only for listed public keys |
+| [`http-only.yaml`](docs/compose/http-only.yaml) | curl, browser and API, no SSH |
 
 ### Reverse proxy
 
@@ -218,9 +229,10 @@ the current pages stay in place and the server retries within the hour.
 `/api/status` shows the version and the updater's last check, last update,
 next check and last error.
 
-Memory use is about 50 MB, briefly about 110 MB while an update is
-swapped in (old and new pages coexist); allow at least 160 MB if you set a
-memory limit, or disable runtime updates.
+Memory use is about 75 MB, briefly more while an update is swapped in (old
+and new pages coexist) and with many SSH sessions; the image sets
+`GOMEMLIMIT=128MiB`, so keep any memory limit at 192 MB or more, as in
+`compose.yaml`.
 
 To update now, run `docker exec <container> /tldr-server update`; the
 running server picks up the new pages within a minute.
@@ -250,8 +262,13 @@ as `https://mirror.internal/tldr/v2.3`, also sets the version shown), or set
 - Request size limits, timeouts and per-client rate limiting on HTTP
   search; on SSH, per-client connection rate limits, concurrent connection
   limits (overall and per client) and handshake and session timeouts.
-- One third-party Go dependency, the Go project's own
-  [`golang.org/x/crypto`](https://pkg.go.dev/golang.org/x/crypto/ssh) for SSH.
+- Few dependencies: the Go project's own
+  [`golang.org/x/crypto`](https://pkg.go.dev/golang.org/x/crypto/ssh) for
+  SSH, and Charm's `bubbletea`, `bubbles` and `lipgloss` for the terminal
+  browser.
+- Every parser of untrusted input is fuzz-tested, and the image is
+  load- and abuse-tested (floods, slow clients, oversized input).
+- To report a vulnerability, see [SECURITY.md](SECURITY.md).
 - Images ship SBOM and provenance attestations and are signed with cosign:
 
   ```sh

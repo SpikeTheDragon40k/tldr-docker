@@ -1,0 +1,50 @@
+# tldr-server behind Caddy, with automatic HTTPS, under https://example.com/tldr.
+# Only the proxy is published; tldr-server's HTTP port stays on the internal network.
+#   docker compose -f reverse-proxy.yaml up -d
+services:
+  tldr:
+    image: ghcr.io/spikethedragon40k/tldr-docker:latest
+    environment:
+      TLDR_BASE_PATH: /tldr
+      TLDR_TRUSTED_PROXIES: 172.30.0.10 # the proxy: its X-Forwarded-For is used for rate limits
+      TLDR_SSH_PORT: 0
+    networks:
+      web:
+    volumes:
+      - tldr-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+          pids: 64
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from example.com --to tldr:8080
+    networks:
+      web:
+        ipv4_address: 172.30.0.10
+    volumes:
+      - caddy-data:/data
+    restart: unless-stopped
+
+# Caddy passes /tldr/... through unchanged, which is what TLDR_BASE_PATH expects.
+# For the whole domain instead, drop TLDR_BASE_PATH.
+
+networks:
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  tldr-data:
+  caddy-data:

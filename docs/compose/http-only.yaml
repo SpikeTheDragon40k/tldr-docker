@@ -1,0 +1,24 @@
+# curl, browser and JSON API only: no SSH port at all.
+#   docker compose -f http-only.yaml up -d
+services:
+  tldr:
+    image: ghcr.io/spikethedragon40k/tldr-docker:latest
+    ports:
+      - "8080:8080"
+    environment:
+      TLDR_SSH_PORT: 0
+    volumes:
+      - tldr-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 192M
+          pids: 64
+
+volumes:
+  tldr-data:
