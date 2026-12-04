@@ -279,6 +279,11 @@ as `https://mirror.internal/tldr/v2.3`, also sets the version shown), or set
 
 ## Image tags
 
+The same signed images are published to two registries:
+
+- GitHub Container Registry: `ghcr.io/spikethedragon40k/tldr-docker` (recommended, no pull limits)
+- Docker Hub: [`buck40k/tldr-docker`](https://hub.docker.com/r/buck40k/tldr-docker)
+
 | Tag | Meaning |
 |---|---|
 | `latest` | Latest tldr-server release with the latest pages |
