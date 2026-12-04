@@ -27,7 +27,7 @@ img.shot { width: 100%; height: auto; border: 1px solid var(--border); border-ra
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
 .card h3 { margin: 0 0 6px; font-size: 1.05rem; }
 .card p { margin: 0; color: var(--muted); }
-.phones { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); max-width: 640px; }
+.phones { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); margin: 0 auto; }
 figure { margin: 0; }
 figcaption { color: var(--muted); font-size: .9rem; margin-top: 6px; }
 ul.tight li { margin: 4px 0; }
