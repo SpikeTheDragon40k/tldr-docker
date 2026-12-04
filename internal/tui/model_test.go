@@ -54,6 +54,7 @@ func typeText(m *model, s string) {
 	for _, r := range s {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
+	m.Update(searchMsg{}) // the debounced search
 }
 
 func checkSize(t *testing.T, m *model) {
@@ -195,5 +196,67 @@ func TestHostileContent(t *testing.T) {
 	typeText(m, "a\x1b[2Jb")
 	if strings.ContainsRune(m.input.Value(), 0x1b) {
 		t.Errorf("escape in search: %q", m.input.Value())
+	}
+}
+
+// FuzzKeys presses arbitrary keys at arbitrary sizes: no panic, and the
+// screen always fits the terminal.
+func FuzzKeys(f *testing.F) {
+	f.Add("tar\r1\x1b\x1b?x\t\x0c\x1b[B\r", 80, 24)
+	f.Add("r\rG\x7f/qq", 20, 5)
+	f.Fuzz(func(t *testing.T, input string, w, h int) {
+		w, h = 20+abs(w)%180, 5+abs(h)%60
+		m := newTest(t, w, h)
+		for _, r := range input {
+			var msg tea.KeyMsg
+			switch r {
+			case '\r':
+				msg = tea.KeyMsg{Type: tea.KeyEnter}
+			case 0x1b:
+				msg = tea.KeyMsg{Type: tea.KeyEsc}
+			case '\t':
+				msg = tea.KeyMsg{Type: tea.KeyTab}
+			case 0x0c:
+				msg = tea.KeyMsg{Type: tea.KeyCtrlL}
+			case 0x7f:
+				msg = tea.KeyMsg{Type: tea.KeyBackspace}
+			case 0x0e:
+				msg = tea.KeyMsg{Type: tea.KeyDown}
+			case 0x10:
+				msg = tea.KeyMsg{Type: tea.KeyUp}
+			default:
+				msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}
+			}
+			m.Update(msg)
+		}
+		m.Update(searchMsg{})
+		checkSize(t, m)
+	})
+}
+
+func abs(x int) int {
+	if x < 0 {
+		if x == -x {
+			return 0
+		}
+		return -x
+	}
+	return x
+}
+
+func TestSearchIsDebounced(t *testing.T) {
+	m := newTest(t, 100, 30)
+	var cmds int
+	for _, r := range "tarxyz" {
+		if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}}); cmd != nil {
+			cmds++
+		}
+	}
+	if m.lastQuery != "" {
+		t.Errorf("searched before the delay: %q", m.lastQuery)
+	}
+	m.Update(searchMsg{})
+	if m.lastQuery != "tarxyz" {
+		t.Errorf("pending search not run: %q", m.lastQuery)
 	}
 }

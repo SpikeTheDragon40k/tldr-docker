@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
 )
@@ -132,11 +133,11 @@ func parseCommand(cmd string) (*request, error) {
 		if len(words) == 0 {
 			return nil, fmt.Errorf("--search needs a query")
 		}
-		q := strings.Join(words, " ")
-		if len(q) > pages.MaxQueryLen {
+		q := pages.Sanitize(strings.Join(words, " "))
+		if utf8.RuneCountInString(q) > pages.MaxQueryLen {
 			return nil, fmt.Errorf("search query too long")
 		}
-		req.name = pages.Sanitize(q)
+		req.name = q
 	case actionRandom, actionVersion:
 		if len(words) > 0 {
 			return nil, fmt.Errorf("unexpected argument %q", words[0])

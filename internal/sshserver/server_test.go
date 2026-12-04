@@ -302,8 +302,9 @@ func TestHandshakeTimeout(t *testing.T) {
 }
 
 func TestConnectionLimits(t *testing.T) {
-	addr, srv := testServer(t, nil)
-	// Hold maxConnsPerIP connections open without handshaking.
+	addr, srv := testServer(t, nil, func(s *Server) { s.maxPerIP = 4 })
+	// Hold the per-address limit of connections open without handshaking.
+	maxConnsPerIP := srv.maxPerIP
 	var held []net.Conn
 	for range maxConnsPerIP {
 		c, err := net.Dial("tcp", addr)
@@ -569,5 +570,33 @@ func TestInteractiveLimit(t *testing.T) {
 	var exitErr *ssh.ExitError
 	if err := sess.Wait(); !errors.As(err, &exitErr) || exitErr.ExitStatus() != 1 {
 		t.Errorf("busy server: %v", err)
+	}
+}
+
+func TestThrottledReaderBounded(t *testing.T) {
+	pr, pw := io.Pipe()
+	r := newThrottledReader(pr)
+	go pw.Write(bytes.Repeat([]byte("x"), 1<<20))
+	waitFor(t, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return len(r.buf) == inputBufferSize
+	})
+	time.Sleep(50 * time.Millisecond) // the rest of the megabyte is dropped
+	r.mu.Lock()
+	n := len(r.buf)
+	r.mu.Unlock()
+	if n != inputBufferSize {
+		t.Fatalf("buffered %d bytes", n)
+	}
+	p := make([]byte, 1024)
+	if n, err := r.Read(p); err != nil || n != inputChunk {
+		t.Fatalf("read %d, %v", n, err)
+	}
+	pw.Close()
+	for {
+		if _, err := r.Read(p); err != nil {
+			break
+		}
 	}
 }

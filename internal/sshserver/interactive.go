@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -15,11 +16,14 @@ import (
 
 // Limits for interactive sessions, which last much longer than lookups.
 const (
-	maxInteractive     = 64               // concurrent interactive sessions in total
-	interactiveIdle    = 10 * time.Minute // no key pressed
-	interactiveMax     = time.Hour        // absolute
-	inputChunk         = 256              // bytes of input handled at a time
-	inputPause         = 10 * time.Millisecond
+	maxInteractive  = 64               // concurrent interactive sessions in total
+	interactiveIdle = 10 * time.Minute // no key pressed
+	interactiveMax  = time.Hour        // absolute
+	// Input is read at most 20 times a second, 256 bytes at a time. Keys that
+	// arrive together become one update, so a paste or a flood costs a few
+	// screen updates instead of one per byte.
+	inputChunk         = 256
+	inputPause         = 50 * time.Millisecond
 	interactiveBusyMsg = "tldr: too many interactive sessions, try again later or run: ssh <host> <command>\r\n"
 )
 
@@ -51,8 +55,7 @@ func (s *Server) interactive(c net.Conn, start time.Time, ch ssh.Channel, reqs <
 	if r.platform != "" && s.store.Load().HasPlatform(r.platform) {
 		platform = r.platform
 	}
-	in := &throttledReader{r: ch, last: atomic.Int64{}}
-	in.touch()
+	in := newThrottledReader(ch)
 	sess := tui.Start(ctx, in, ch, tui.Config{
 		Term:    pty.term,
 		Width:   pty.width,
@@ -64,6 +67,7 @@ func (s *Server) interactive(c net.Conn, start time.Time, ch ssh.Channel, reqs <
 		Platform: platform,
 		Lang:     lang,
 		Version:  s.version,
+		LangName: s.langName,
 	})
 
 	// Window changes and the idle timeout while the interface runs.
@@ -110,24 +114,72 @@ func exit(ch ssh.Channel, code int) {
 	ch.CloseWrite()
 }
 
-// throttledReader reads client keys in small chunks with a short pause, so
-// a flood of input cannot keep the server searching flat out. It records
-// the time of the last input for the idle timeout.
+// inputBuffer holds at most this many unread bytes of client input; more
+// is dropped. Without it, unread input waits in the SSH channel window,
+// up to 2 MB per session.
+const inputBufferSize = 4 << 10
+
+// throttledReader drains client input as it arrives into a small buffer,
+// dropping what does not fit, and hands it to the interface in chunks with
+// a short pause, so a flood of input can neither keep the server busy nor
+// fill its memory. It records the time of the last input for the idle
+// timeout.
 type throttledReader struct {
-	r    io.Reader
 	last atomic.Int64
+
+	mu   sync.Mutex
+	cond *sync.Cond
+	buf  []byte
+	err  error
+}
+
+func newThrottledReader(r io.Reader) *throttledReader {
+	t := &throttledReader{}
+	t.cond = sync.NewCond(&t.mu)
+	t.touch()
+	go t.pump(r)
+	return t
 }
 
 func (t *throttledReader) touch() { t.last.Store(time.Now().UnixNano()) }
 
+func (t *throttledReader) pump(r io.Reader) {
+	p := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(p)
+		t.mu.Lock()
+		if n > 0 {
+			t.touch()
+			room := inputBufferSize - len(t.buf)
+			t.buf = append(t.buf, p[:min(n, max(room, 0))]...)
+		}
+		if err != nil {
+			t.err = err
+		}
+		t.cond.Broadcast()
+		t.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
 func (t *throttledReader) Read(p []byte) (int, error) {
-	if len(p) > inputChunk {
-		p = p[:inputChunk]
+	t.mu.Lock()
+	for len(t.buf) == 0 && t.err == nil {
+		t.cond.Wait()
 	}
-	n, err := t.r.Read(p)
-	if n > 0 {
-		t.touch()
-		time.Sleep(inputPause)
+	if len(t.buf) == 0 {
+		err := t.err
+		t.mu.Unlock()
+		return 0, err
 	}
-	return n, err
+	n := copy(p[:min(len(p), inputChunk)], t.buf)
+	t.buf = t.buf[n:]
+	if len(t.buf) == 0 {
+		t.buf = nil
+	}
+	t.mu.Unlock()
+	time.Sleep(inputPause)
+	return n, nil
 }

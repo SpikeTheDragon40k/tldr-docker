@@ -16,6 +16,7 @@ services:
       # TLDR_TRUSTED_PROXIES: 172.16.0.0/12
       # TLDR_SSH_PORT: 0              # disable SSH
       # TLDR_SSH_AUTH: keys           # only keys in /data/authorized_keys
+      # TLDR_SSH_MAX_PER_IP: 100      # many users behind one address (NAT, VPN)
       # TLDR_UPDATE_INTERVAL: 0       # no runtime page updates (offline)
       # TLDR_SOURCE_URL: https://mirror.example/tldr  # internal mirror
     volumes:

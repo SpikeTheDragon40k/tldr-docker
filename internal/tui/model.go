@@ -39,7 +39,8 @@ type Options struct {
 	Platform string              // preferred platform, "" for auto
 	Lang     string
 	Color    bool
-	Version  string // server version for the status bar
+	Version  string                   // server version for the status bar
+	LangName func(code string) string // native language name; nil shows codes
 	Renderer *lipgloss.Renderer
 }
 
@@ -62,6 +63,11 @@ type model struct {
 	links   []string
 	view    viewport.Model
 	history []string // previous pages, for Esc/Backspace
+
+	searchPending bool
+
+	// The preview is rendered only when what it shows changes.
+	previewKey, previewBody string
 
 	langs     []string // language picker entries
 	langPick  int
@@ -186,6 +192,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 20), max(msg.Height, 5)
 		m.layoutPage()
+		return m, nil
+	case searchMsg:
+		m.searchPending = false
+		if strings.TrimSpace(pages.Sanitize(m.input.Value())) != m.lastQuery {
+			m.search()
+		}
 		return m, nil
 	case tea.KeyMsg:
 		if msg.Type == tea.KeyCtrlC {
@@ -322,11 +334,19 @@ func (m *model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
-	if q := strings.TrimSpace(pages.Sanitize(m.input.Value())); q != m.lastQuery {
-		m.search()
+	// Search at most every searchDelay, however fast keys arrive (a paste
+	// is hundreds of keys): searching every page is the expensive part.
+	if !m.searchPending && strings.TrimSpace(pages.Sanitize(m.input.Value())) != m.lastQuery {
+		m.searchPending = true
+		return m, tea.Batch(cmd, tea.Tick(searchDelay, func(time.Time) tea.Msg { return searchMsg{} }))
 	}
 	return m, cmd
 }
+
+// searchMsg runs a pending search.
+type searchMsg struct{}
+
+const searchDelay = 50 * time.Millisecond
 
 func (m *model) listHeight() int { return max(m.height-3, 1) }
 
@@ -410,9 +430,14 @@ func (m *model) searchView() string {
 
 	preview := ""
 	if n := m.selected(); n != "" {
-		if r, ok := st.Resolve(n, m.platform, m.lang); ok {
-			preview, _ = m.renderPage(r, m.width-lw-3)
+		key := fmt.Sprintf("%s|%s|%s|%d|%p", n, m.platform, m.lang, m.width-lw-3, st)
+		if key != m.previewKey {
+			m.previewKey, m.previewBody = key, ""
+			if r, ok := st.Resolve(n, m.platform, m.lang); ok {
+				m.previewBody, _ = m.renderPage(r, m.width-lw-3)
+			}
 		}
+		preview = m.previewBody
 	}
 	left = fit(left, lw, m.height-1)
 	sep := fit(strings.Repeat("│\n", m.height-1), 1, m.height-1)
@@ -441,6 +466,11 @@ func (m *model) langView() string {
 	from := min(max(m.langPick-h/2, 0), max(len(m.langs)-h, 0))
 	for i := from; i < min(from+h, len(m.langs)); i++ {
 		l := m.langs[i]
+		if m.opts.LangName != nil {
+			if n := m.opts.LangName(l); n != "" && n != l {
+				l = n + " " + m.st.dim.Render("("+l+")")
+			}
+		}
 		if i == m.langPick {
 			b.WriteString(m.st.selected.Render("> "+l) + "\n")
 		} else {

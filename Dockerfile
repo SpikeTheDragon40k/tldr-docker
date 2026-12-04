@@ -44,8 +44,9 @@ COPY --from=pages --chown=65532:65532 /out/data /data
 COPY LICENSE LICENSE-PAGES /usr/share/licenses/tldr-server/
 USER 65532:65532
 # GOMEMLIMIT keeps the garbage collector ahead of the two page sets that
-# briefly coexist while an update is swapped in.
-ENV TLDR_DATA_DIR=/data GOMEMLIMIT=80MiB
+# briefly coexist while an update is swapped in, with room for SSH sessions
+# below the 192M limit of compose.yaml.
+ENV TLDR_DATA_DIR=/data GOMEMLIMIT=128MiB
 EXPOSE 8080 2222
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 CMD ["/tldr-server", "healthcheck"]
 ENTRYPOINT ["/tldr-server"]

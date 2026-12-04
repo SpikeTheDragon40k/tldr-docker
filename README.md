@@ -74,9 +74,16 @@ $ ssh -p 2222 host git commit         # multi-word commands
 $ ssh -p 2222 host tar -p osx -L it   # platform and language
 $ ssh -p 2222 host -- -s archive      # search
 $ ssh -p 2222 host -- -r              # random page
+$ ssh -p 2222 host -- -v              # server and pages versions
 $ ssh -p 2222 host                    # interactive browser
-$ ssh -p 2222 host --help             # usage
+$ ssh -p 2222 host help               # usage (or: ssh -p 2222 host -- --help)
 ```
+
+> **Options before the command need `--`.** Your ssh client reads options
+> even after the host name, so `ssh host --help` or `ssh host -s archive`
+> fails with `unknown option` before reaching the server. Write
+> `ssh host -- --help` (or `ssh host help`). Options after a command name
+> need nothing: `ssh host tar -p osx`.
 
 #### Interactive browser
 
@@ -94,21 +101,44 @@ right (one pane at a time on terminals narrower than 80 columns).
 | <kbd>1</kbd>–<kbd>9</kbd> | Open a "See also" page |
 | <kbd>g</kbd> <kbd>G</kbd> | Top / bottom of a page |
 | <kbd>Tab</kbd> | Cycle platform (on a page: only the platforms it exists on) |
-| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Choose a language this page is available in |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Choose a language this page is available in (shown by native name) |
 | <kbd>r</kbd> | Random page |
 | <kbd>?</kbd> | Help |
 | <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
 
 The status bar shows platform, language, pages version and update date.
 Colors assume a dark terminal; use `ssh -t -p 2222 host -- --theme light`
-for a light one, or `--no-color`. `-p` and `-L` set the starting platform
+for a light one, or `ssh -t -p 2222 host -- --no-color`. `-p` and `-L` set the starting platform
 and language. It is read-only and the search is limited to 64 characters.
 Sessions end after 10 minutes without a key press and after one hour in
 any case; at most 64 run at once.
 
+#### Connection limits
+
+Each client address may hold at most `TLDR_SSH_MAX_PER_IP` SSH connections
+at once (default 32), and open new ones at about 2 per second (bursts of
+20). The server accepts at most 256 connections in total. If many people
+reach the server through one address (an office NAT, a VPN gateway or a
+reverse proxy), raise the per-address limit:
+
+```sh
+docker run -d -p 8080:8080 -p 2222:2222 -v tldr-data:/data \
+  -e TLDR_SSH_MAX_PER_IP=100 ghcr.io/spikethedragon40k/tldr-docker
+```
+
+or in `compose.yaml`:
+
+```yaml
+    environment:
+      TLDR_SSH_MAX_PER_IP: 100
+```
+
+Lower it (for example to `4`) on a server open to the internet. A client
+over the limit is disconnected immediately.
+
 Options: `-p`/`--platform`, `-L`/`--language`, `-s`/`--search`,
-`-r`/`--random`, `-v`/`--version`, `--no-color`. Put a `--` before a leading
-option so your ssh client passes it on. Any user name works.
+`-r`/`--random`, `-v`/`--version`, `--no-color`, `--theme light|dark`,
+`-h`/`--help`. Any user name works.
 
 The SSH server is built in (no OpenSSH, no shell). It only shows pages:
 command names must match `^[a-z0-9][a-z0-9._+-]{0,63}$`, and shells,
@@ -151,6 +181,7 @@ The API is read-only, sets no cookies and allows cross-origin requests.
 |---|---|---|
 | `TLDR_HTTP_PORT` | `8080` | HTTP port (never needs root) |
 | `TLDR_SSH_PORT` | `2222` | SSH port; `0` disables SSH |
+| `TLDR_SSH_MAX_PER_IP` | `32` | Concurrent SSH connections (lookups and interactive sessions) allowed from one client address, 1–256 |
 | `TLDR_SSH_AUTH` | `none` | `none`: anyone may connect; `keys`: only keys in `/data/authorized_keys` |
 | `TLDR_UPDATE_INTERVAL` | `24h` | How often to check for new pages (`12h`, `7d`, …, at least `1h`); `0` disables runtime updates |
 | `TLDR_SOURCE_URL` | GitHub releases | Where to get pages: a base URL holding `tldr.zip` and `tldr.sha256sums` (an internal mirror), or a directory inside the container |
@@ -235,6 +266,7 @@ as `https://mirror.internal/tldr/v2.3`, also sets the version shown), or set
 |---|---|
 | `latest` | Latest tldr-server release with the latest pages |
 | `X.Y.Z`, `X.Y` | tldr-server release (git tag `vX.Y.Z`) |
+| `X.Y.Z-beta.N` | Pre-release for testing; never moves `latest` or the other tags |
 | `YYYY.MM.DD` | Build date |
 | `pages-vX.Y` | Built with this tldr-pages release |
 
@@ -256,6 +288,11 @@ Build arguments: `TLDR_PAGES_RELEASE` (tldr-pages tag, default `latest`),
 `TLDR_PAGES_SOURCE` (mirror base URL holding `tldr.zip` and
 `tldr.sha256sums`, for air-gapped builds), `GOPROXY` (Go module proxy, for
 air-gapped builds) and `VERSION`.
+
+Fuzz tests cover everything that handles untrusted input: the page parser
+and renderers, the archive loader and repacker, search, HTTP handlers, the
+SSH command parser and the terminal interface. Run one with, for example,
+`go test ./internal/sshserver -run '^$' -fuzz FuzzParseCommand -fuzztime 1m`.
 
 Renderer output is covered by golden files; refresh them with
 `go test ./internal/render -update` and review the diff.

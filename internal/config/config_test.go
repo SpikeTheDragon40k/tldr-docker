@@ -22,7 +22,7 @@ func TestDefaults(t *testing.T) {
 		c.LogQueries || c.DataDir != DefaultDataDir || c.PagesFile != DefaultPagesFile || c.TrustedProxies != nil {
 		t.Errorf("unexpected defaults: %+v", c)
 	}
-	if c.SSHPort != 2222 || c.SSHAuth != SSHAuthNone || c.UpdateInterval != 24*time.Hour || c.SourceURL != DefaultSourceURL {
+	if c.SSHPort != 2222 || c.SSHMaxPerIP != 32 || c.SSHAuth != SSHAuthNone || c.UpdateInterval != 24*time.Hour || c.SourceURL != DefaultSourceURL {
 		t.Errorf("unexpected SSH/update defaults: %+v", c)
 	}
 	if c.HostKeyFile() != "/data/ssh_host_ed25519_key" || c.AuthorizedKeysFile() != "/data/authorized_keys" || c.DataPagesFile() != "/data/pages.tar.gz" {
@@ -33,6 +33,7 @@ func TestDefaults(t *testing.T) {
 func TestSSHAndUpdate(t *testing.T) {
 	c, err := FromEnv(env(map[string]string{
 		"TLDR_SSH_PORT":        "0",
+		"TLDR_SSH_MAX_PER_IP":  "100",
 		"TLDR_SSH_AUTH":        "Keys",
 		"TLDR_UPDATE_INTERVAL": "0",
 		"TLDR_SOURCE_URL":      "/srv/mirror",
@@ -40,7 +41,7 @@ func TestSSHAndUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.SSHPort != 0 || c.SSHAuth != SSHAuthKeys || c.UpdateInterval != 0 || c.SourceURL != "/srv/mirror" {
+	if c.SSHPort != 0 || c.SSHMaxPerIP != 100 || c.SSHAuth != SSHAuthKeys || c.UpdateInterval != 0 || c.SourceURL != "/srv/mirror" {
 		t.Errorf("unexpected config: %+v", c)
 	}
 	for in, want := range map[string]time.Duration{"7d": 7 * 24 * time.Hour, "90m": 90 * time.Minute, "1h": time.Hour, "0s": 0} {
@@ -121,6 +122,7 @@ func TestInvalid(t *testing.T) {
 		"TLDR_BASE_PATH":       "/a?b",
 		"TLDR_SSH_PORT":        "8080",
 		"TLDR_SSH_AUTH":        "password",
+		"TLDR_SSH_MAX_PER_IP":  "0",
 		"TLDR_UPDATE_INTERVAL": "5m",
 		"TLDR_SOURCE_URL":      "ftp://mirror/tldr",
 	} {

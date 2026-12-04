@@ -24,12 +24,12 @@ import (
 	"github.com/spikethedragon40k/tldr-docker/internal/pages"
 	"github.com/spikethedragon40k/tldr-docker/internal/ratelimit"
 	"github.com/spikethedragon40k/tldr-docker/internal/render"
+	"github.com/spikethedragon40k/tldr-docker/web"
 )
 
 // Limits. One-shot lookups finish in milliseconds, so they are tight.
 const (
 	maxConns         = 256 // concurrent connections in total
-	maxConnsPerIP    = 8   // concurrent connections per client address
 	connRate         = 2.0 // new connections per second per address
 	connBurst        = 20.0
 	handshakeTimeout = 10 * time.Second
@@ -51,28 +51,35 @@ type Server struct {
 	now     func() time.Time
 	timeout time.Duration // handshake timeout; a field so tests can shorten it
 
-	mu     sync.Mutex
-	conns  map[net.Conn]netip.Addr
-	perIP  map[netip.Addr]int
-	closed bool
-	done   chan struct{} // closed by Shutdown
-	active atomic.Int32  // interactive sessions
-	wg     sync.WaitGroup
+	mu       sync.Mutex
+	conns    map[net.Conn]netip.Addr
+	perIP    map[netip.Addr]int
+	closed   bool
+	maxPerIP int // concurrent connections per client address
+	langName func(string) string
+	done     chan struct{} // closed by Shutdown
+	active   atomic.Int32  // interactive sessions
+	wg       sync.WaitGroup
 }
 
 // New creates an SSH server. hostKey signs the server's identity; keys, if
 // not nil, restricts access to those public keys.
 func New(cfg *config.Config, st *pages.Store, hostKey ssh.Signer, keys *AuthorizedKeys, version string, log *slog.Logger) *Server {
 	s := &Server{
-		cfg:     cfg,
-		version: version,
-		log:     log,
-		limiter: ratelimit.New(connRate, connBurst),
-		now:     time.Now,
-		timeout: handshakeTimeout,
-		conns:   map[net.Conn]netip.Addr{},
-		perIP:   map[netip.Addr]int{},
-		done:    make(chan struct{}),
+		cfg:      cfg,
+		version:  version,
+		log:      log,
+		limiter:  ratelimit.New(connRate, connBurst),
+		now:      time.Now,
+		timeout:  handshakeTimeout,
+		conns:    map[net.Conn]netip.Addr{},
+		perIP:    map[netip.Addr]int{},
+		done:     make(chan struct{}),
+		maxPerIP: cfg.SSHMaxPerIP,
+		langName: func(l string) string { return l },
+	}
+	if cat, err := web.LoadCatalog(); err == nil {
+		s.langName = cat.LanguageName
 	}
 	s.store.Store(st)
 	s.ssh = &ssh.ServerConfig{
@@ -183,7 +190,7 @@ func (s *Server) admit(c net.Conn, ip netip.Addr) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || len(s.conns) >= maxConns || s.perIP[ip] >= maxConnsPerIP {
+	if s.closed || len(s.conns) >= maxConns || s.perIP[ip] >= s.maxPerIP {
 		return false
 	}
 	s.conns[c] = ip
@@ -404,8 +411,11 @@ Usage: ssh %[1]s<host> <command> [options]
   ssh %[1]s<host> tar                 show the tar page
   ssh %[1]s<host> git commit          show git-commit
   ssh %[1]s<host> tar -p osx -L it    choose platform and language
-  ssh %[1]s<host> -s archive          search
-  ssh %[1]s<host> -r                  random page
+  ssh %[1]s<host> -- -s archive       search
+  ssh %[1]s<host> -- -r               random page
+  ssh %[1]s<host> help                this help
+
+Put -- before a leading option, or your ssh client takes it as its own.
 
 Options:
   -p, --platform <name>   common, linux, osx, windows, android, …
@@ -415,8 +425,8 @@ Options:
   -v, --version           show server and pages versions
       --no-color          plain text without ANSI colors
       --theme <t>         light or dark colors for the interactive browser
-                          (ssh -t <host> -- --theme light)
-  -h, --help              this help
+                          (ssh -t %[1]s<host> -- --theme light)
+  -h, --help              this help (ssh %[1]s<host> help)
 
 Pages: %[2]s (CC BY-SA 4.0)
 `, port, render.UpstreamRepo)

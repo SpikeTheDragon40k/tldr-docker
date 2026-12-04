@@ -27,6 +27,7 @@ type Config struct {
 	TrustedProxies []netip.Prefix // TLDR_TRUSTED_PROXIES
 	SSHPort        int            // TLDR_SSH_PORT, 0 disables SSH
 	SSHAuth        string         // TLDR_SSH_AUTH: SSHAuthNone or SSHAuthKeys
+	SSHMaxPerIP    int            // TLDR_SSH_MAX_PER_IP: concurrent SSH connections per client address
 	UpdateInterval time.Duration  // TLDR_UPDATE_INTERVAL, 0 disables runtime updates
 	SourceURL      string         // TLDR_SOURCE_URL: release base URL or local directory
 }
@@ -60,6 +61,8 @@ const (
 	DefaultDataDir   = "/data"
 	DefaultPagesFile = "/usr/share/tldr-server/pages.tar.gz"
 	DefaultSSHPort   = 2222
+	DefaultSSHPerIP  = 32
+	MaxSSHPerIP      = 256 // the server's total connection limit
 	DefaultInterval  = 24 * time.Hour
 	MinInterval      = time.Hour
 	DefaultSourceURL = updater.DefaultSource
@@ -88,6 +91,9 @@ func FromEnv(lookup func(string) (string, bool)) (*Config, error) {
 	}
 	if c.SSHPort != 0 && c.SSHPort == c.HTTPPort {
 		return nil, fmt.Errorf("TLDR_SSH_PORT: must differ from TLDR_HTTP_PORT")
+	}
+	if c.SSHMaxPerIP, err = strconv.Atoi(get("TLDR_SSH_MAX_PER_IP", strconv.Itoa(DefaultSSHPerIP))); err != nil || c.SSHMaxPerIP < 1 || c.SSHMaxPerIP > MaxSSHPerIP {
+		return nil, fmt.Errorf("TLDR_SSH_MAX_PER_IP: must be a number from 1 to %d", MaxSSHPerIP)
 	}
 	switch c.SSHAuth = strings.ToLower(get("TLDR_SSH_AUTH", SSHAuthNone)); c.SSHAuth {
 	case SSHAuthNone, SSHAuthKeys:
