@@ -21,6 +21,10 @@ on:
         description: docker/metadata-action tag rules
         type: string
         required: true
+    secrets:
+      DOCKERHUB_TOKEN:
+        description: Docker Hub access token (only with the DOCKERHUB_USERNAME variable)
+        required: false
 
 permissions:
   contents: read

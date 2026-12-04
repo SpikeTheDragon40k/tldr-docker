@@ -74,6 +74,8 @@ jobs:
       packages: write
       id-token: write
     uses: ./.github/workflows/publish.yml
+    secrets:
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     with:
       ref: ${{ needs.check.outputs.ref }}
       version: ${{ needs.check.outputs.ref }}
