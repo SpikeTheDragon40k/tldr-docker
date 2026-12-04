@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,7 +29,8 @@ func TestParseCommand(t *testing.T) {
 		in   string
 		want request
 	}{
-		{"", request{action: actionUsage}},
+		{"", request{action: actionInteractive}},
+		{"--theme light -L it", request{action: actionInteractive, theme: "light", lang: "it"}},
 		{"help", request{action: actionUsage}},
 		{"--help", request{action: actionUsage}},
 		{"tar", request{action: actionPage, name: "tar"}},
@@ -61,7 +63,7 @@ func TestParseCommand(t *testing.T) {
 	for _, bad := range []string{
 		"tar; rm -rf /", "$(id)", "`id`", "tar|sh", "../etc/passwd", "tar\x1b[2J", "a\x00b",
 		".hidden", "-x", "--platform", "-p ../x tar", "-L en/../x tar", "-s", "-r tar",
-		"-v=1", "--help=x", "tar -p", "-s -r x", "ü", "tar && ls",
+		"-v=1", "--help=x", "--theme blue", "tar -p", "-s -r x", "ü", "tar && ls",
 		strings.Repeat("a", 65), strings.Repeat("a ", 40), strings.Repeat("x", maxCommandLen+1),
 	} {
 		if r, err := parseCommand(bad); err == nil {
@@ -476,5 +478,96 @@ func TestHostKeyPersists(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); string(data) != "corrupt" {
 		t.Error("corrupt host key overwritten")
+	}
+}
+
+// interactiveSession opens a pty session with no command (the TUI).
+func interactiveSession(t *testing.T, addr string, cmd string) (*ssh.Session, io.WriteCloser, *syncBuffer) {
+	t.Helper()
+	c, err := dial(t, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	sess, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.RequestPty("xterm-256color", 30, 110, ssh.TerminalModes{}); err != nil {
+		t.Fatal(err)
+	}
+	out := &syncBuffer{}
+	sess.Stdout = out
+	in, err := sess.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd == "" {
+		err = sess.Shell()
+	} else {
+		err = sess.Start(cmd)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sess, in, out
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestInteractive(t *testing.T) {
+	addr, _ := testServer(t, nil)
+	sess, in, out := interactiveSession(t, addr, "")
+	waitFor(t, func() bool { return strings.Contains(out.String(), "pages v0.0-test") })
+	io.WriteString(in, "gzip")
+	waitFor(t, func() bool { return strings.Contains(out.String(), "Lempel-Ziv") })
+	io.WriteString(in, "\r") // Enter: full page
+	sess.WindowChange(20, 60)
+	io.WriteString(in, "q")
+	done := make(chan error, 1)
+	go func() { done <- sess.Wait() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("exit: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("q did not end the session")
+	}
+	if !strings.Contains(out.String(), "\x1b[?1049h") {
+		t.Error("alternate screen not used")
+	}
+
+	// Options before the TUI: theme and language.
+	sess, in, out = interactiveSession(t, addr, "--theme light -L it")
+	waitFor(t, func() bool { return strings.Contains(out.String(), "· it ·") })
+	in.Write([]byte{3}) // Ctrl+C
+	if err := sess.Wait(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInteractiveLimit(t *testing.T) {
+	addr, srv := testServer(t, nil)
+	srv.active.Store(maxInteractive)
+	sess, _, _ := interactiveSession(t, addr, "")
+	var exitErr *ssh.ExitError
+	if err := sess.Wait(); !errors.As(err, &exitErr) || exitErr.ExitStatus() != 1 {
+		t.Errorf("busy server: %v", err)
 	}
 }

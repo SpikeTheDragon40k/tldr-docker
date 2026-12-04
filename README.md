@@ -13,8 +13,8 @@ $ curl localhost:8080/tar
 $ ssh -p 2222 localhost tar
 ```
 
-> **Status: v0.3.** curl, web GUI, JSON API, SSH lookups and runtime page
-> updates are available. The interactive terminal UI over SSH is next.
+> **Status: v0.4.** curl, web GUI, JSON API, SSH lookups, an interactive
+> terminal browser over SSH and runtime page updates are available.
 
 ## Usage
 
@@ -74,17 +74,47 @@ $ ssh -p 2222 host git commit         # multi-word commands
 $ ssh -p 2222 host tar -p osx -L it   # platform and language
 $ ssh -p 2222 host -- -s archive      # search
 $ ssh -p 2222 host -- -r              # random page
-$ ssh -p 2222 host                    # usage
+$ ssh -p 2222 host                    # interactive browser
+$ ssh -p 2222 host --help             # usage
 ```
+
+#### Interactive browser
+
+`ssh -p 2222 host` with no command opens a terminal browser: type to search,
+with live results on the left and a preview of the selected page on the
+right (one pane at a time on terminals narrower than 80 columns).
+
+| Key | Action |
+|---|---|
+| type | Search commands |
+| <kbd>↑</kbd> <kbd>↓</kbd> (<kbd>j</kbd> <kbd>k</kbd> outside the search box) | Move |
+| <kbd>Enter</kbd> | Open the page full screen |
+| <kbd>Esc</kbd> | Clear the search, or go back |
+| <kbd>/</kbd> | Focus the search box |
+| <kbd>1</kbd>–<kbd>9</kbd> | Open a "See also" page |
+| <kbd>g</kbd> <kbd>G</kbd> | Top / bottom of a page |
+| <kbd>Tab</kbd> | Cycle platform (on a page: only the platforms it exists on) |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Choose a language this page is available in |
+| <kbd>r</kbd> | Random page |
+| <kbd>?</kbd> | Help |
+| <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
+
+The status bar shows platform, language, pages version and update date.
+Colors assume a dark terminal; use `ssh -t -p 2222 host -- --theme light`
+for a light one, or `--no-color`. `-p` and `-L` set the starting platform
+and language. It is read-only and the search is limited to 64 characters.
+Sessions end after 10 minutes without a key press and after one hour in
+any case; at most 64 run at once.
 
 Options: `-p`/`--platform`, `-L`/`--language`, `-s`/`--search`,
 `-r`/`--random`, `-v`/`--version`, `--no-color`. Put a `--` before a leading
 option so your ssh client passes it on. Any user name works.
 
-The SSH server is built in (no OpenSSH, no shell). It only answers lookups:
+The SSH server is built in (no OpenSSH, no shell). It only shows pages:
 command names must match `^[a-z0-9][a-z0-9._+-]{0,63}$`, and shells,
 SFTP and other subsystems, port and agent forwarding, X11 and environment
-variables are all refused. Each connection serves one lookup.
+variables are all refused. Each connection serves one lookup or one
+interactive session.
 
 The host key (Ed25519) is generated on first start and kept in
 `/data/ssh_host_ed25519_key`, so the fingerprint stays the same across

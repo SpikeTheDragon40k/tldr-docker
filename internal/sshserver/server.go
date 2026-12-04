@@ -56,6 +56,7 @@ type Server struct {
 	perIP  map[netip.Addr]int
 	closed bool
 	done   chan struct{} // closed by Shutdown
+	active atomic.Int32  // interactive sessions
 	wg     sync.WaitGroup
 }
 
@@ -229,7 +230,7 @@ func (s *Server) handle(c net.Conn, ip netip.Addr) {
 		if err != nil {
 			return
 		}
-		s.session(ch, creqs)
+		s.session(c, start, ch, creqs)
 		go ssh.DiscardRequests(creqs)
 		// One lookup per connection. Let the client close the connection
 		// after reading the exit status, so it does not report an error;
@@ -237,37 +238,77 @@ func (s *Server) handle(c net.Conn, ip netip.Addr) {
 	}
 }
 
+// ptyInfo is what the client told us about its terminal.
+type ptyInfo struct {
+	term          string
+	width, height int
+}
+
 // session handles the requests of one session channel until it has run a
-// command, then closes it.
-func (s *Server) session(ch ssh.Channel, reqs <-chan *ssh.Request) {
+// command or the interactive interface, then closes it.
+func (s *Server) session(c net.Conn, start time.Time, ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer ch.Close()
-	pty := false
+	var pty *ptyInfo
 	for req := range reqs {
 		switch req.Type {
 		case "pty-req":
-			pty = true
+			var p struct {
+				Term                 string
+				Cols, Rows, PxW, PxH uint32
+				Modes                string
+			}
+			if err := ssh.Unmarshal(req.Payload, &p); err != nil {
+				req.Reply(false, nil)
+				continue
+			}
+			pty = &ptyInfo{term: sanitizeTerm(p.Term), width: clampDim(p.Cols, 80), height: clampDim(p.Rows, 24)}
 			req.Reply(true, nil)
 		case "window-change":
-			req.Reply(pty, nil)
-		case "exec":
-			var payload struct{ Command string }
-			if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
-				req.Reply(false, nil)
-				return
+			req.Reply(false, nil) // only meaningful once the interface runs
+		case "exec", "shell":
+			cmd := ""
+			if req.Type == "exec" {
+				var payload struct{ Command string }
+				if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
+					req.Reply(false, nil)
+					return
+				}
+				cmd = payload.Command
 			}
 			req.Reply(true, nil)
-			s.run(ch, payload.Command, pty)
-			return
-		case "shell":
-			// The interactive interface is not there yet: show usage.
-			req.Reply(true, nil)
-			s.run(ch, "", pty)
+			if pty != nil {
+				if r, err := parseCommand(cmd); err == nil && r.action == actionInteractive {
+					s.interactive(c, start, ch, reqs, pty, r)
+					return
+				}
+			}
+			s.run(ch, cmd, pty != nil)
 			return
 		default:
 			// env, subsystem (sftp), x11-req, auth-agent-req, signal, …
 			req.Reply(false, nil)
 		}
 	}
+}
+
+func clampDim(v uint32, def int) int {
+	if v == 0 {
+		return def
+	}
+	return int(min(v, 1000))
+}
+
+// sanitizeTerm keeps TERM to a plain name.
+func sanitizeTerm(t string) string {
+	if len(t) > 64 {
+		return ""
+	}
+	for _, r := range t {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' || r == '+') {
+			return ""
+		}
+	}
+	return t
 }
 
 // run executes a command and sends its output and exit status.
@@ -317,7 +358,7 @@ func (s *Server) execute(stdout, stderr io.Writer, cmd string) int {
 	}
 
 	switch req.action {
-	case actionUsage:
+	case actionUsage, actionInteractive:
 		io.WriteString(stdout, usage(s.cfg))
 		return 0
 	case actionVersion:
@@ -358,6 +399,7 @@ func usage(cfg *config.Config) string {
 	return fmt.Sprintf(`tldr-server: simplified, community-driven man pages.
 
 Usage: ssh %[1]s<host> <command> [options]
+       ssh %[1]s<host>                     interactive browser (needs a terminal)
 
   ssh %[1]s<host> tar                 show the tar page
   ssh %[1]s<host> git commit          show git-commit
@@ -372,6 +414,8 @@ Options:
   -r, --random            show a random page
   -v, --version           show server and pages versions
       --no-color          plain text without ANSI colors
+      --theme <t>         light or dark colors for the interactive browser
+                          (ssh -t <host> -- --theme light)
   -h, --help              this help
 
 Pages: %[2]s (CC BY-SA 4.0)

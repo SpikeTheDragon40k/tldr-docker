@@ -22,6 +22,7 @@ const (
 	actionSearch
 	actionRandom
 	actionVersion
+	actionInteractive // no command: the TUI with a terminal, usage without
 )
 
 // request is a parsed SSH exec command.
@@ -31,6 +32,7 @@ type request struct {
 	platform string // "" for the server default
 	lang     string // "" for the server default
 	color    *bool  // nil: default
+	theme    string // "light" or "dark" for the TUI, "" for the default
 }
 
 // parseCommand parses an exec payload such as "tar", "git commit -p linux"
@@ -69,7 +71,7 @@ func parseCommand(cmd string) (*request, error) {
 			words = append(words, f)
 			continue
 		}
-		takesValue := flag == "-p" || flag == "--platform" || flag == "-L" || flag == "--language"
+		takesValue := flag == "-p" || flag == "--platform" || flag == "-L" || flag == "--language" || flag == "--theme"
 		if hasVal && !takesValue {
 			return nil, fmt.Errorf("option %s takes no value", flag)
 		}
@@ -103,6 +105,14 @@ func parseCommand(cmd string) (*request, error) {
 		case "--color":
 			t := true
 			req.color = &t
+		case "--theme":
+			if !hasVal {
+				val, err = value(&i, flag)
+			}
+			if err == nil && val != "light" && val != "dark" {
+				err = fmt.Errorf("--theme must be light or dark")
+			}
+			req.theme = val
 		case "--no-color":
 			f := false
 			req.color = &f
@@ -133,6 +143,7 @@ func parseCommand(cmd string) (*request, error) {
 		}
 	case actionUsage:
 		if len(words) == 0 {
+			req.action = actionInteractive
 			return req, nil
 		}
 		if len(words) == 1 && words[0] == "help" {

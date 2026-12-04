@@ -66,6 +66,12 @@ out="$(sshq git commit --no-color)" || fail "ssh git commit"
 grep -q "git commit" <<<"$out" || fail "ssh git commit output"
 out="$(sshq -- -s tar)" || fail "ssh search"
 grep -q '^tar ' <<<"$out" || fail "ssh search output"
+# Interactive browser: open it in a pseudo-terminal, search, quit.
+if command -v script >/dev/null; then
+  tui="$( { sleep 2; printf 'tar'; sleep 1; printf '\r'; sleep 1; printf 'q'; sleep 1; } |
+    script -qfec "ssh -tt -p $sshport -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR smoke@127.0.0.1" /dev/null 2>&1 || true)"
+  grep -q "Archiving utility" <<<"$tui" || fail "ssh interactive browser"
+fi
 set +e
 sshq 'tar; id' >/dev/null 2>&1; code=$?
 set -e
