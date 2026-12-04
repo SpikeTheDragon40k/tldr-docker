@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'">
+<meta name="referrer" content="no-referrer">
+<title>tldr-docker: self-hosted tldr pages over HTTP and SSH</title>
+<meta name="description" content="A small, hardened Docker image that serves tldr pages to curl, browsers, a JSON API and ssh. Works offline.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+  <img src="logo.svg" alt="" width="56" height="56">
+  <h1>tldr-docker</h1>
+</header>
+<main>
+  <p class="lead">Self-host <a href="https://github.com/tldr-pages/tldr">tldr pages</a>: one small,
+  always-running container that answers from <code>curl</code>, a browser, a JSON API and
+  <code>ssh</code>. Works fully offline and keeps its pages up to date when it can.</p>
+  <div class="buttons">
+    <a href="https://github.com/spikethedragon40k/tldr-docker">source</a>
+    <a href="https://github.com/spikethedragon40k/tldr-docker#configuration">docs</a>
+    <a href="https://github.com/spikethedragon40k/tldr-docker/pkgs/container/tldr-docker">image</a>
+  </div>
+
+  <h2>Quick start</h2>
+<pre>docker run -d -p 8080:8080 -p 2222:2222 -v tldr-data:/data \
+  --read-only --cap-drop ALL ghcr.io/spikethedragon40k/tldr-docker
+
+curl localhost:8080/tar          <span class="c"># colored page in the terminal</span>
+ssh -p 2222 localhost tar        <span class="c"># the same over ssh</span>
+ssh -p 2222 localhost            <span class="c"># interactive browser</span>
+open http://localhost:8080/tar   <span class="c"># web GUI</span></pre>
+
+  <h2>Interactive browser over SSH</h2>
+  <p>Live search with preview, "See also" links, platform and language switching, light and dark themes. No shell, ever.</p>
+  <img class="shot" src="media/tui.gif" alt="Searching for tar, opening the page, following a See also link, switching platform and language in the SSH browser" width="1075" height="740" loading="lazy">
+
+  <h2>Web GUI</h2>
+  <p>Server-rendered and usable without JavaScript. Instant search, copy buttons, placeholder fill-in, 40+ languages, light / auto / dark.</p>
+  <div class="grid">
+    <figure><img class="shot" src="media/web-page-light.jpg" alt="The tar page, light theme" loading="lazy"><figcaption>Light theme</figcaption></figure>
+    <figure><img class="shot" src="media/web-page-dark.jpg" alt="The tar page, dark theme" loading="lazy"><figcaption>Dark theme</figcaption></figure>
+    <figure><img class="shot" src="media/web-placeholders.jpg" alt="Placeholders filled in across every command" loading="lazy"><figcaption>Fill in placeholders once, for every command</figcaption></figure>
+    <figure><img class="shot" src="media/web-page-italian.jpg" alt="git commit in Italian" loading="lazy"><figcaption>One switch for page and interface language</figcaption></figure>
+  </div>
+  <h3>On a phone</h3>
+  <div class="phones">
+    <figure><img class="shot" src="media/mobile-page-dark.jpg" alt="Phone, dark theme" loading="lazy"></figure>
+    <figure><img class="shot" src="media/mobile-page-light.jpg" alt="Phone, light theme" loading="lazy"></figure>
+    <figure><img class="shot" src="media/mobile-menu.jpg" alt="Phone, menu with platform, language and theme" loading="lazy"></figure>
+  </div>
+
+  <h2>Features</h2>
+  <div class="grid">
+    <div class="card"><h3>Three ways in</h3><p>curl and wget get colored text, browsers get HTML, scripts get JSON, all on one port. SSH on another.</p></div>
+    <div class="card"><h3>Offline first</h3><p>Pages are baked into the image. Air-gapped networks can point updates to an internal mirror.</p></div>
+    <div class="card"><h3>Self-updating</h3><p>Checks for new pages on a schedule, verifies the SHA-256 checksum and swaps them in atomically, without a restart.</p></div>
+    <div class="card"><h3>Small</h3><p>One static Go binary on a distroless base. About 75 MB of memory.</p></div>
+  </div>
+
+  <h2>Security</h2>
+  <ul class="tight">
+    <li>Distroless, non-root, no shell. Runs with <code>--read-only</code> and <code>--cap-drop ALL</code>.</li>
+    <li>Page content is treated as untrusted: escape sequences stripped from terminal output, HTML escaped.</li>
+    <li>SSH: lookups only. No shell, SFTP or forwarding; optional key-only access; rate and connection limits.</li>
+    <li>Strict CSP, no cookies, no tracking, no external requests.</li>
+    <li>Fuzz-tested input parsers; load- and abuse-tested image.</li>
+    <li>Images signed with cosign, with SBOM and SLSA provenance attached.</li>
+  </ul>
+<pre>cosign verify ghcr.io/spikethedragon40k/tldr-docker:latest \
+  --certificate-identity-regexp '^https://github.com/SpikeTheDragon40k/tldr-docker/\.github/workflows/publish\.yml@refs/(tags/v|heads/main)' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com</pre>
+  <p>Found a vulnerability? See the <a href="https://github.com/spikethedragon40k/tldr-docker/security/policy">security policy</a>.</p>
+
+  <h2>Compose examples</h2>
+  <table>
+    <tr><td><a href="https://github.com/spikethedragon40k/tldr-docker/blob/main/compose.yaml">compose.yaml</a></td><td>Hardened default setup</td></tr>
+    <tr><td><a href="https://github.com/spikethedragon40k/tldr-docker/blob/main/docs/compose/reverse-proxy.yaml">reverse-proxy.yaml</a></td><td>Behind Caddy with HTTPS, under a sub-path</td></tr>
+    <tr><td><a href="https://github.com/spikethedragon40k/tldr-docker/blob/main/docs/compose/air-gapped.yaml">air-gapped.yaml</a></td><td>Internal mirror, or baked-in pages only</td></tr>
+    <tr><td><a href="https://github.com/spikethedragon40k/tldr-docker/blob/main/docs/compose/ssh-keys-only.yaml">ssh-keys-only.yaml</a></td><td>SSH only for listed public keys</td></tr>
+    <tr><td><a href="https://github.com/spikethedragon40k/tldr-docker/blob/main/docs/compose/http-only.yaml">http-only.yaml</a></td><td>curl, browser and API, no SSH</td></tr>
+  </table>
+</main>
+<footer>
+  tldr-docker v1.0.0 · tooling MIT · pages from <a href="https://github.com/tldr-pages/tldr">tldr-pages</a>, CC BY-SA 4.0 ·
+  not an official tldr-pages project
+</footer>
+</body>
+</html>

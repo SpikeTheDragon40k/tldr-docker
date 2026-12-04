@@ -1,0 +1,37 @@
+:root {
+  --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #30363d;
+  --surface: #161b22; --accent: #58a6ff; --code: #7ee787; --ph: #d2a8ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.6;
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main, header, footer { max-width: 960px; margin: 0 auto; padding: 0 20px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { display: flex; align-items: center; gap: 14px; padding-top: 48px; }
+header img { border-radius: 12px; }
+h1 { margin: 0; font-size: 2.2rem; }
+h2 { margin-top: 56px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.lead { font-size: 1.2rem; color: var(--muted); max-width: 680px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0; }
+.buttons a { padding: 8px 16px; border: 1px solid var(--accent); border-radius: 6px;
+  text-decoration: none; font-family: ui-monospace, "JetBrains Mono", monospace; }
+.buttons a:hover { background: var(--accent); color: var(--bg); }
+pre, code { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; }
+pre { background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; color: var(--code); font-size: .9rem; }
+code { color: var(--code); }
+pre .c { color: var(--muted); }
+img.shot { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 8px; }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card h3 { margin: 0 0 6px; font-size: 1.05rem; }
+.card p { margin: 0; color: var(--muted); }
+.phones { display: grid; gap: 16px; grid-template-columns: repeat(3, 1fr); max-width: 640px; }
+figure { margin: 0; }
+figcaption { color: var(--muted); font-size: .9rem; margin-top: 6px; }
+ul.tight li { margin: 4px 0; }
+table { border-collapse: collapse; width: 100%; }
+td, th { border-bottom: 1px solid var(--border); padding: 8px; text-align: left; vertical-align: top; }
+footer { color: var(--muted); font-size: .9rem; margin-top: 64px; padding-bottom: 48px;
+  border-top: 1px solid var(--border); padding-top: 16px; }
