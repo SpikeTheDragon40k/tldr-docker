@@ -469,8 +469,15 @@ func TestAPIIndex(t *testing.T) {
 	if etag == "" {
 		t.Fatal("no ETag on index")
 	}
-	if r := get(t, s, "/api/index", "If-None-Match", etag); r.code != http.StatusNotModified {
-		t.Errorf("revalidation: %d", r.code)
+	for _, inm := range []string{etag, "W/" + etag, `"other", ` + etag, `"other",W/` + etag, "*"} {
+		if r := get(t, s, "/api/index", "If-None-Match", inm); r.code != http.StatusNotModified {
+			t.Errorf("revalidation with %q: %d", inm, r.code)
+		}
+	}
+	for _, inm := range []string{`"other"`, "W/" + etag + "x", ""} {
+		if r := get(t, s, "/api/index", "If-None-Match", inm); r.code != http.StatusOK {
+			t.Errorf("If-None-Match %q: %d, want 200", inm, r.code)
+		}
 	}
 	r = get(t, s, "/api/index?lang=xx")
 	if !strings.Contains(r.body, `"language":"en"`) {

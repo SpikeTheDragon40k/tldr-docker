@@ -314,7 +314,7 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 		etag = fmt.Sprintf(`"%.16s-%s"`, info.SHA256, lang)
 	}
 	h.Set("ETag", etag)
-	if r.Header.Get("If-None-Match") == etag {
+	if etagMatch(r.Header.Get("If-None-Match"), etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
@@ -327,6 +327,19 @@ func (s *Server) handleAPIIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- helpers ---
+
+// etagMatch reports whether an If-None-Match header matches etag, using weak
+// comparison (RFC 9110): proxies that compress responses turn "x" into W/"x",
+// and a client may send several tags.
+func etagMatch(header, etag string) bool {
+	for _, t := range strings.Split(header, ",") {
+		t = strings.TrimSpace(t)
+		if t == "*" || strings.TrimPrefix(t, "W/") == etag {
+			return true
+		}
+	}
+	return false
+}
 
 func (s *Server) text(w http.ResponseWriter, status int, body string) {
 	h := w.Header()
