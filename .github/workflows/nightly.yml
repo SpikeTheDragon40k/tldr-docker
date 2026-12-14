@@ -1,8 +1,11 @@
 name: Nightly
 
 # Rebuild the latest tldr-server release with the latest tldr-pages:
-# whenever upstream publishes a new pages release, and weekly regardless so
-# base image and Go security fixes ship (this also keeps the image active).
+# whenever upstream publishes a new pages release, and weekly regardless
+# (this also keeps the image active). The Go toolchain and base images are
+# pinned in the release, so their fixes need a new release: the vulncheck
+# job fails as soon as the released code is affected by a known
+# vulnerability, so nobody has to push anything to find out.
 on:
   schedule:
     - cron: "23 3 * * *"
@@ -15,6 +18,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # renovate: datasource=go depName=golang.org/x/vuln
+  GOVULNCHECK_VERSION: v1.11.0
 
 jobs:
   check:
@@ -65,6 +72,21 @@ jobs:
           fi
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "server=$REF pages=$RELEASE build=$build"
+
+  vulncheck:
+    needs: check
+    if: needs.check.outputs.ref != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: govulncheck on the latest release
+        run: go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
 
   publish:
     needs: check
