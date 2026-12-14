@@ -16,7 +16,7 @@ env:
   # renovate: datasource=go depName=honnef.co/go/tools
   STATICCHECK_VERSION: v0.8.2
   # renovate: datasource=go depName=golang.org/x/vuln
-  GOVULNCHECK_VERSION: v1.10.0
+  GOVULNCHECK_VERSION: v1.11.0
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
 jobs:
